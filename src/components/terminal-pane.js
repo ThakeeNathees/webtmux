@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import '@xterm/xterm/css/xterm.css';
 import { TERMINAL_FONT, loadTerminalFont, terminalTheme } from '@/lib/terminal-theme';
 
-const DEFAULT_OPTIONS = { fontSize: 13, cursorStyle: 'block', cursorBlink: true };
+const DEFAULT_OPTIONS = { fontSize: 13, cursorStyle: 'block', cursorBlink: true, theme: 'dark' };
 
 // One terminal connected to one tmux session. The window chrome (title, close, drag) is the dock's tab.
 // The effect depends only on the session id: renaming or moving the window never reconnects.
@@ -171,6 +171,15 @@ export default function TerminalPane({ session, panelApi, onExit, options = DEFA
       });
     }
   }, [options.fontSize, options.cursorStyle, options.cursorBlink]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Theme change: the app switches <html data-theme> in its own effect, which runs after this one,
+  // so read the new --term-* tokens on the next frame.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      if (termRef.current) termRef.current.options.theme = terminalTheme();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [options.theme]);
 
   return (
     <div className="relative h-full w-full bg-term px-2 pt-1.5 pb-1">

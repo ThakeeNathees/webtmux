@@ -129,3 +129,15 @@ function updateSettings(patch) {
 }
 
 module.exports = { DEFAULTS, configPath, loadSettings, getSettings, updateSettings, expandHome, isDir };
+
+// The theme for the first paint, read straight from the file by the page layout (no side effects).
+function readTheme(file = configPath()) {
+  try {
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return THEMES.includes(raw && raw.theme) ? raw.theme : DEFAULTS.theme;
+  } catch (_) {
+    return DEFAULTS.theme;
+  }
+}
+
+module.exports.readTheme = readTheme;

@@ -1,10 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import { Folder, MoreHorizontal, Pencil, Plus, SquareTerminal, Trash2 } from 'lucide-react';
+import { Folder, MoreHorizontal, Pencil, Plus, Settings, SquareTerminal, Trash2 } from 'lucide-react';
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupAction,
   SidebarGroupContent,
@@ -45,6 +46,7 @@ function reorder(ids, id, target, after) {
 
 export default function AppSidebar({
   groups, sessions, current, editing, onEdit, onSelect, onAdd, onRename, onSetDir, onRemove, onReorder,
+  settingsOpen, onOpenSettings,
 }) {
   const { state } = useSidebar();
   const collapsed = state === 'collapsed';
@@ -124,11 +126,11 @@ export default function AppSidebar({
                       </div>
                     ) : (
                       <SidebarMenuButton
-                        isActive={active}
+                        isActive={active && !settingsOpen}
                         tooltip={g.dir ? `${g.name} · ${g.dir}` : g.name}
                         onClick={() => {
                           // Clicking the selected group's name renames it; any other group is selected.
-                          if (active && !collapsed) onEdit(g.id);
+                          if (active && !collapsed && !settingsOpen) onEdit(g.id);
                           else onSelect(g.id);
                         }}
                         className="relative data-[active=true]:before:absolute data-[active=true]:before:inset-y-1.5 data-[active=true]:before:left-0 data-[active=true]:before:w-0.5 data-[active=true]:before:rounded-full data-[active=true]:before:bg-primary"
@@ -179,6 +181,16 @@ export default function AppSidebar({
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
+      <SidebarFooter>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton isActive={settingsOpen} tooltip="Settings" onClick={onOpenSettings}>
+              <Settings />
+              <span>Settings</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarFooter>
       <SidebarRail />
     </Sidebar>
   );

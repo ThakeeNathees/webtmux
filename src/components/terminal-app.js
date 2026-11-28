@@ -5,6 +5,7 @@ import { Loader2, Plus } from 'lucide-react';
 import AppSidebar from './app-sidebar';
 import TerminalArea from './terminal-area';
 import InlineEdit from './inline-edit';
+import SettingsPage from './settings-page';
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -61,6 +62,8 @@ export default function TerminalApp() {
   const [removing, setRemoving] = useState(null); // { group, sessions | null while checking }
   const [closing, setClosing] = useState(null); // { session, running }
   const [dirFor, setDirFor] = useState(null); // { group, value, error }
+  const [view, setView] = useState('terminals'); // 'terminals' | 'settings'
+  const [defaults, setDefaults] = useState(null);
   const currentRef = useRef(null);
   const loadGen = useRef(0);
   const layoutTimers = useRef(new Map());
@@ -97,9 +100,31 @@ export default function TerminalApp() {
   const prefs = state.settings;
   // Same object between polls unless a value changed, so terminals don't re-apply options needlessly.
   const terminalOptions = useMemo(
-    () => (prefs ? { fontSize: prefs.fontSize, cursorStyle: prefs.cursorStyle, cursorBlink: prefs.cursorBlink } : undefined),
-    [prefs?.fontSize, prefs?.cursorStyle, prefs?.cursorBlink], // eslint-disable-line react-hooks/exhaustive-deps
+    () => (prefs ? {
+      fontSize: prefs.fontSize, cursorStyle: prefs.cursorStyle, cursorBlink: prefs.cursorBlink, theme: prefs.theme,
+    } : undefined),
+    [prefs?.fontSize, prefs?.cursorStyle, prefs?.cursorBlink, prefs?.theme], // eslint-disable-line react-hooks/exhaustive-deps
   );
+
+  // The theme is a token set chosen by <html data-theme>; the server renders the saved one first.
+  useEffect(() => {
+    if (prefs?.theme && document.documentElement.dataset.theme !== prefs.theme) {
+      document.documentElement.dataset.theme = prefs.theme;
+    }
+  }, [prefs?.theme]);
+
+  const openSettings = run(async () => {
+    setEditing(null);
+    setView('settings');
+    if (!defaults) setDefaults((await api('/api/settings')).defaults);
+  });
+
+  // Saves settings; throws the server's message so the page can show it under the field.
+  const changeSettings = async (patch) => {
+    loadGen.current += 1;
+    const res = await api('/api/settings', send('PATCH', patch));
+    setState((st) => ({ ...st, settings: res.settings }));
+  };
 
   const addGroup = run(async () => {
     const created = await api('/api/groups', send('POST', {}));
@@ -183,7 +208,9 @@ export default function TerminalApp() {
         current={current}
         editing={editing}
         onEdit={setEditing}
-        onSelect={(id) => { setEditing(null); setCurrent(id); }}
+        onSelect={(id) => { setEditing(null); setView('terminals'); setCurrent(id); }}
+        settingsOpen={view === 'settings'}
+        onOpenSettings={openSettings}
         onAdd={addGroup}
         onRename={renameGroup}
         onSetDir={(g) => setDirFor({ group: g, value: g.dir || '', error: '' })}
@@ -191,6 +218,19 @@ export default function TerminalApp() {
         onReorder={reorderGroups}
       />
       <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
+        {view === 'settings' && (
+          <>
+            <header className="flex h-11 shrink-0 items-center gap-2 border-b px-2">
+              <SidebarTrigger className="text-muted-foreground" />
+              <div className="mx-1 h-4 w-px bg-border" />
+              <h1 className="text-sm font-semibold">Settings</h1>
+              {note && <p className="truncate text-xs text-destructive" role="alert">{note}</p>}
+            </header>
+            <SettingsPage settings={prefs} defaults={defaults} onChange={changeSettings} />
+          </>
+        )}
+        {/* Terminals stay mounted (hidden) while Settings is open, so they don't reconnect. */}
+        <div className={view === 'settings' ? 'hidden' : 'contents'}>
         <header className="flex h-11 shrink-0 items-center gap-2 border-b px-2">
           <SidebarTrigger className="text-muted-foreground" />
           <div className="mx-1 h-4 w-px bg-border" />
@@ -246,6 +286,7 @@ export default function TerminalApp() {
             setState((s) => ({ ...s, sessions: s.sessions.filter((x) => x.id !== session.id) }));
           }}
         />
+        </div>
       </SidebarInset>
 
       {/* Close a window that still runs something. */}

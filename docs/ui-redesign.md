@@ -1,6 +1,6 @@
 # UI redesign plan
 
-**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1–5 done and committed on 2026-11-29. Next: phase 6. Progress is the checklist under the table in section 7.
+**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1–6 done and committed on 2026-11-29. Next: phase 6a. Progress is the checklist under the table in section 7.
 
 **Working agreement:** at the end of a phase the agent ticks its box in section 7, updates this status line, writes notes for the next phase in section 10, and commits the phase. Since 2026-11-29 the owner has asked the agent to commit each finished phase and carry on to the next, stopping only for real decisions. A new session starts by reading this file, sections 7 and 10 first.
 
@@ -324,7 +324,7 @@ The first-run screen's hook install is added in phase 10. The GitHub sidebar ent
 - [x] Phase 3: Durable storage and APIs (notes in section 10)
 - [x] Phase 4: Rename, modals, layout restore (notes in section 10)
 - [x] Phase 5: Settings store (notes in section 10)
-- [ ] Phase 6: Settings page and themes
+- [x] Phase 6: Settings page and themes (notes in section 10)
 - [ ] Phase 6a: Memory and CPU readings
 - [ ] Phase 6b: Memory indicator UI
 - [ ] Phase 7: Leader key and bindings
@@ -615,3 +615,36 @@ Done in phase 1 (see below).
   - Read the terminal theme again when the theme changes (`terminalTheme()` and `term.options.theme`).
   - The Dockview mapping already uses tokens; `.dockview-theme-abyss-spaced` sets `color-scheme: dark` itself, and `.wt-dock` overrides it with `inherit`.
   - Avoid a flash of the wrong theme on load. The layout is server-rendered with `data-theme="dark"`, so either render the setting on the server or accept a quick switch.
+
+### Phase 6 results (2026-11-29)
+
+**Built**
+- **Settings entry:** at the bottom of the sidebar (`SidebarFooter`); it is a tooltip icon when the sidebar is collapsed. It opens `src/components/settings-page.js` in the main area. Picking a group goes back to the terminals.
+- **Terminals stay mounted while Settings is open.** They are hidden, not unmounted, so they don't reconnect.
+- **Sections and fields:**
+  - Appearance: theme cards for Dark and Light, each a live preview drawn with that theme's own tokens.
+  - Terminal: start directory, shell, font size (stepper), cursor style (segmented) with a blink switch, and scrollback.
+- **Saving:** each field saves on change, or on Enter or blur for text and numbers. The server's error shows under the field, and a refused draft stays in the field until it's fixed or Esc is pressed. "Reset" appears next to a label when the value differs from the default.
+- **Light theme:** a full `[data-theme="light"]` token set, including `--term-*` and a new `--shadow-float` token (the floating-window shadow is themed too).
+- **Theme switching:**
+  - The layout renders `data-theme` from the settings file on the server (`readTheme()`, `dynamic = 'force-dynamic'`, so `/` is now rendered per request). The first paint has the right theme.
+  - The client updates `<html data-theme>` when `settings.theme` changes.
+  - Terminals read the new `--term-*` tokens on the next frame. The app's effect runs after the terminals' effects, hence the delay.
+
+**Checked** on the copy:
+- the page renders in both themes
+- switching to Light recolored the app; after a reload the server sent `<html data-theme="light">`, and the terminals were light
+- switching back to Dark recolored open terminals live, with no reconnect
+- the start directory error appears inline
+- `pnpm test` and `pnpm build` pass
+
+**Fixed along the way:** number inputs had browser spinners clipping the value; they're hidden now, and steppers do that job.
+
+### Notes for phase 6a
+- **Machine memory:** Linux `/proc/meminfo`, usage `(MemTotal - MemAvailable) / MemTotal`, plus swap. macOS needs its own reading (`vm_stat` plus `sysctl hw.memsize`); it can't be tested here, so guard it and report it as unsupported if it fails.
+- **Per group:** walk the process tree under each pane pid, reusing `processTable()` from the running check, but with `pid, ppid, rss`.
+  - Use PSS from `/proc/<pid>/smaps_rollup` (Linux) so shared pages aren't counted twice, falling back to RSS.
+  - CPU is the change in `utime+stime` from `/proc/<pid>/stat` between readings, divided by elapsed time × cores.
+- **Refresh:** every 5 s on the server, cached. Add a `usage` field to `/api/state`, or a separate `GET /api/usage`.
+- **Threshold:** add `memoryThreshold` to settings (default 90, range 50–99).
+- **Test:** a busy process (`yes > /dev/null` for a few seconds) shows up in its group's CPU, and machine memory matches `free` within a few percent.
