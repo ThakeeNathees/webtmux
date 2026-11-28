@@ -2,9 +2,16 @@
   "name": "web-termux",
   "version": "1.0.0",
   "description": "",
+  "packageManager": "pnpm@12.16.1",
+  "engines": {
+    "pnpm": ">=9"
+  },
   "main": "server.js",
   "scripts": {
-    "start": "node server.js",
+    "preinstall": "node -e \"if(!/pnpm/.test(process.env.npm_config_user_agent||'')){console.error('Use pnpm, not npm');process.exit(1)}\"",
+    "dev": "node server.js",
+    "build": "next build",
+    "start": "NODE_ENV=production node server.js",
     "test": "node test/check.js"
   },
   "keywords": [],
@@ -12,8 +19,12 @@
   "license": "ISC",
   "dependencies": {
     "@xterm/addon-fit": "^0.10.0",
+    "@xterm/addon-web-links": "^0.11.0",
     "@xterm/xterm": "^5.5.0",
+    "next": "^16.0.0",
     "node-pty": "^1.1.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
     "ws": "^8.23.1"
   }
 }

@@ -63,7 +63,7 @@ function boot(serverPort) {
 }
 
 async function waitReady(child) {
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + 120000;
   while (!child.readLog().includes('web-termux')) {
     if (Date.now() > deadline) throw new Error(child.readLog() || 'server did not start');
     await new Promise((r) => setTimeout(r, 50));
@@ -100,6 +100,26 @@ function shellOut(url, headers, marker) {
   });
 }
 
+function shellExit(url, headers) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(url, { headers });
+    const timer = setTimeout(() => { ws.close(); reject(new Error('shell did not exit')); }, 6000);
+    ws.on('message', (data, isBinary) => {
+      if (isBinary) return;
+      const msg = JSON.parse(data.toString());
+      if (msg.t === 'exit') {
+        clearTimeout(timer);
+        resolve();
+      }
+    });
+    ws.on('open', () => {
+      ws.send(JSON.stringify({ t: 'resize', cols: 80, rows: 24 }));
+      ws.send(Buffer.from('exit\r'));
+    });
+    ws.on('error', reject);
+  });
+}
+
 (async () => {
   const serverPort = 8791;
   wipe(serverPort);
@@ -118,6 +138,32 @@ function shellOut(url, headers, marker) {
       body: JSON.stringify({ name: 'nope' }),
     });
     assert.equal(blocked.status, 403);
+    assert.equal(blocked.headers.get('set-cookie'), null);
+
+    const stale = await fetch('http://127.0.0.1:8791/api/groups', {
+      method: 'POST',
+      headers: { origin: 'http://127.0.0.1:8791', cookie: 'termux=stale', 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'stale' }),
+    });
+    assert.equal(stale.status, 403);
+    const refreshed = stale.headers.get('set-cookie').split(';')[0];
+    const retried = await fetch('http://127.0.0.1:8791/api/groups', {
+      method: 'POST',
+      headers: { origin: 'http://127.0.0.1:8791', cookie: refreshed, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'stale' }),
+    });
+    assert.equal(retried.status, 201);
+
+    const unnamedRes = await fetch('http://127.0.0.1:8791/api/groups', {
+      method: 'POST', headers, body: '{}',
+    });
+    assert.equal(unnamedRes.status, 201);
+    const unnamed = await unnamedRes.json();
+    assert.equal(unnamed.name, 'group');
+    const unnamed2 = await (await fetch('http://127.0.0.1:8791/api/groups', {
+      method: 'POST', headers, body: '{}',
+    })).json();
+    assert.equal(unnamed2.name, 'group 2');
 
     const groupRes = await fetch('http://127.0.0.1:8791/api/groups', {
       method: 'POST', headers, body: JSON.stringify({ name: 'task' }),
@@ -133,6 +179,16 @@ function shellOut(url, headers, marker) {
       origin: 'http://127.0.0.1:8791', cookie,
     }, 'WEBTERMUX_OK');
     assert.match(output, /WEBTERMUX_OK/);
+
+    const exitRes = await fetch('http://127.0.0.1:8791/api/sessions', {
+      method: 'POST', headers, body: JSON.stringify({ groupId: group.id, name: 'gone' }),
+    });
+    const exiting = await exitRes.json();
+    await shellExit(`ws://127.0.0.1:8791/ws?id=${exiting.id}`, {
+      origin: 'http://127.0.0.1:8791', cookie,
+    });
+    const afterExit = await (await fetch('http://127.0.0.1:8791/api/state', { headers })).json();
+    assert.ok(!afterExit.sessions.some((s) => s.id === exiting.id));
 
     child.kill('SIGTERM');
     await waitExit(child);

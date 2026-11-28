@@ -1,0 +1,4 @@
+allowBuilds:
+  node-pty: true
+minimumReleaseAgeExclude:
+  - ws@8.23.1
