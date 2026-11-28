@@ -189,7 +189,7 @@ function readState() {
   } catch (_) {
     const aside = `${rt.statePath}.bad-${Date.now()}`;
     try { fs.renameSync(rt.statePath, aside); } catch (_) { /* leave it */ }
-    process.stderr.write(`web-tmux: state file unreadable, moved to ${aside}\n`);
+    process.stderr.write(`webtmux: state file unreadable, moved to ${aside}\n`);
     return { status: 'bad', data: { groups: [], sessions: [] } };
   }
 }
@@ -225,7 +225,7 @@ function load() {
     live = listPanes();
   } catch (err) {
     const missing = err.code === 'ENOENT';
-    process.stderr.write(missing ? 'web-tmux: tmux not installed\n' : `web-tmux: tmux: ${err.message}\n`);
+    process.stderr.write(missing ? 'webtmux: tmux not installed\n' : `webtmux: tmux: ${err.message}\n`);
   }
   const keep = new Set();
   for (const g of Array.isArray(data.groups) ? data.groups : []) {
@@ -660,7 +660,7 @@ function boot(port) {
   settings.loadSettings();
   load();
   const updated = hooks.autoUpdate();
-  if (updated.length) process.stdout.write(`web-tmux: updated hooks for ${updated.join(', ')}\n`);
+  if (updated.length) process.stdout.write(`webtmux: updated hooks for ${updated.join(', ')}\n`);
   const timer = setInterval(poll, 2000);
   timer.unref();
   usage.startUsage(() => ({ panes: listPanes(), sessions: [...rt.sessions.values()] }));

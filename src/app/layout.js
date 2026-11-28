@@ -4,7 +4,7 @@ import './globals.css';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { readTheme } from '@/lib/settings';
 
-export const metadata = { title: 'web-tmux' };
+export const metadata = { title: 'webtmux' };
 
 export const viewport = { width: 'device-width', initialScale: 1 };
 

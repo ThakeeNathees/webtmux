@@ -59,8 +59,8 @@ function Preview({ preview, busy, onConfirm, onClose }) {
           <DialogTitle>{preview?.action === 'remove' ? 'Remove' : 'Install'} {preview?.label} hooks?</DialogTitle>
           <DialogDescription>
             {preview?.action === 'remove'
-              ? 'Only the web-tmux entries are removed. Your other hooks and settings stay as they are.'
-              : 'web-tmux adds entries that call its own script. Your other hooks and settings stay as they are, and a backup is kept.'}
+              ? 'Only the webtmux entries are removed. Your other hooks and settings stay as they are.'
+              : 'webtmux adds entries that call its own script. Your other hooks and settings stay as they are, and a backup is kept.'}
             {' '}<span className="font-mono">{preview?.file}</span>
           </DialogDescription>
         </DialogHeader>

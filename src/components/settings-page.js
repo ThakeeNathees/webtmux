@@ -279,7 +279,7 @@ export default function SettingsPage({ settings, defaults, onChange }) {
 
         <Section
           title="Agent hooks"
-          description="Show when Claude Code or Cursor is working, done or needs you. Hooks run for every Claude Code or Cursor session on this machine, but only act inside web-tmux windows."
+          description="Show when Claude Code or Cursor is working, done or needs you. Hooks run for every Claude Code or Cursor session on this machine, but only act inside webtmux windows."
         >
           <HookCards />
         </Section>

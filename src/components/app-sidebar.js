@@ -80,7 +80,7 @@ export default function AppSidebar({
               <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/15 text-primary">
                 <SquareTerminal className="size-4" />
               </span>
-              <span className="font-semibold tracking-tight">web-tmux</span>
+              <span className="font-semibold tracking-tight">webtmux</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>

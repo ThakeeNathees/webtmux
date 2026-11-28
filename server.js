@@ -145,7 +145,7 @@ function main() {
     process.on('SIGTERM', stop);
     process.on('SIGINT', stop);
     server.listen(port, HOST, () => {
-      console.log(`web-tmux http://${HOST}:${port}`);
+      console.log(`webtmux http://${HOST}:${port}`);
     });
   });
 }

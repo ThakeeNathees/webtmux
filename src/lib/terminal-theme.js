@@ -43,7 +43,7 @@ export function loadTerminalFont(size) {
     document.fonts.load(`400 ${size}px "JetBrains Mono"`),
     document.fonts.load(`700 ${size}px "JetBrains Mono"`),
   ]).then((sets) => {
-    if (sets.some((faces) => !faces.length)) console.warn('web-tmux: JetBrains Mono did not load; using fallback font');
+    if (sets.some((faces) => !faces.length)) console.warn('webtmux: JetBrains Mono did not load; using fallback font');
   }).catch(() => {}));
   return fontsReady.get(size);
 }

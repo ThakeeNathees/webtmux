@@ -364,7 +364,7 @@ function autoUpdate() {
       const r = editFile(agent.file(), (data) => agent.add(agent.remove(data)));
       if (r.changed) done.push(name);
     } catch (err) {
-      process.stderr.write(`web-tmux: hook update for ${name} failed: ${err.message}\n`);
+      process.stderr.write(`webtmux: hook update for ${name} failed: ${err.message}\n`);
     }
   }
   return done;

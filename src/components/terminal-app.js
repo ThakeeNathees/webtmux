@@ -198,7 +198,7 @@ export default function TerminalApp() {
       },
       onAction: (action) => {
         // The dock may be gone (empty group, Settings open); a failed action must not break typing.
-        try { actionsRef.current[action]?.(); } catch (err) { console.warn('web-tmux: leader action failed', action, err); }
+        try { actionsRef.current[action]?.(); } catch (err) { console.warn('webtmux: leader action failed', action, err); }
       },
       onState: (st) => {
         if (st === 'idle') delete document.documentElement.dataset.leader;

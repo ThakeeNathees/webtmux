@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
 
 // Dockview's spaced theme supplies the layout rules (gaps, rounded windows); globals.css maps its
 // colors to our tokens under .wt-dock.
-const THEME = { name: 'web-tmux', className: 'dockview-theme-abyss-spaced', colorScheme: 'dark' };
+const THEME = { name: 'webtmux', className: 'dockview-theme-abyss-spaced', colorScheme: 'dark' };
 
 // Arrangement per group from this page, newest first. Also saved on the server (debounced by the app).
 const layouts = new Map();

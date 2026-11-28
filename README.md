@@ -1,4 +1,4 @@
-# web-tmux
+# webtmux
 
 A browser GUI for many terminal sessions at once. Terminals are grouped by task, for example a coding agent and a reviewing agent working on one issue. Each terminal is a window you can dock, tab, float and maximize. Sessions live in tmux, so they keep running when the browser closes.
 
@@ -34,8 +34,8 @@ A browser GUI for many terminal sessions at once. Terminals are grouped by task,
 ## Install and run
 
 ```sh
-git clone <this repository> web-tmux
-cd web-tmux
+git clone <this repository> webtmux
+cd webtmux
 pnpm install
 pnpm build
 pnpm start
@@ -91,9 +91,9 @@ Agent status is opt-in: Settings → Agent hooks → Install, per agent. Before 
   - Symlinked files are written through the link.
 - **What the script does:**
   - It always exits 0 and prints nothing, so it can never block or approve an agent's action.
-  - It exits at once unless the agent runs inside a web-tmux terminal. Otherwise it sets three tmux pane options (`@wt_state`, `@wt_agent`, `@wt_at`), which the server reads every 2 seconds.
-- **Updates:** installed entries are refreshed when web-tmux starts.
-- **Removing:** Settings → Agent hooks → Remove takes out only web-tmux's entries.
+  - It exits at once unless the agent runs inside a webtmux terminal. Otherwise it sets three tmux pane options (`@wt_state`, `@wt_agent`, `@wt_at`), which the server reads every 2 seconds.
+- **Updates:** installed entries are refreshed when webtmux starts.
+- **Removing:** Settings → Agent hooks → Remove takes out only webtmux's entries.
 - **Running agents:** agents that were already running pick up hooks after they restart.
 
 ## Files
@@ -112,7 +112,7 @@ The `XDG_STATE_HOME`, `XDG_CONFIG_HOME` and `XDG_DATA_HOME` variables are respec
 - The server listens on 127.0.0.1 only and is meant for your own machine. Don't expose it on a network: every terminal is a shell as your user.
 - API and terminal requests need a random per-start cookie, and requests from other origins are refused.
 - The GitHub page uses your existing `gh` session and runs `gh` without a shell, so search text can't become a command.
-- Agent hooks run for every Claude Code or Cursor session on the machine, but only act inside web-tmux terminals (see above).
+- Agent hooks run for every Claude Code or Cursor session on the machine, but only act inside webtmux terminals (see above).
 
 ## Known issues
 

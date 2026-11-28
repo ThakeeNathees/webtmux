@@ -101,7 +101,7 @@ function loadSettings(file = configPath()) {
     if (err.code === 'ENOENT') return st.values;
     const aside = `${file}.bad-${Date.now()}`;
     try { fs.renameSync(file, aside); } catch (_) { /* leave it */ }
-    process.stderr.write(`web-tmux: settings file unreadable, moved to ${aside}\n`);
+    process.stderr.write(`webtmux: settings file unreadable, moved to ${aside}\n`);
     return st.values;
   }
   if (raw && typeof raw === 'object') {

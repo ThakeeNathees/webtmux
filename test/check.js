@@ -87,7 +87,7 @@ function boot(serverPort, extraEnv = {}) {
 
 async function waitReady(child) {
   const deadline = Date.now() + 120000;
-  while (!child.readLog().includes('web-tmux http')) {
+  while (!child.readLog().includes('webtmux http')) {
     if (Date.now() > deadline) throw new Error(child.readLog() || 'server did not start');
     await new Promise((r) => setTimeout(r, 50));
   }

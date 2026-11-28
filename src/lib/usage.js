@@ -180,7 +180,7 @@ function startUsage(source) {
       const { panes, sessions } = source();
       sample(panes, sessions);
     } catch (err) {
-      process.stderr.write(`web-tmux: usage sample failed: ${err.message}\n`);
+      process.stderr.write(`webtmux: usage sample failed: ${err.message}\n`);
     }
   };
   tick();
