@@ -1,6 +1,6 @@
 # UI redesign plan
 
-**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1 and 2 done on 2026-11-29. Phase 2 (Dockview windows) is waiting for the owner to check it. Next: phase 3. Progress is the checklist under the table in section 7.
+**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1–3 done on 2026-11-29. Phase 3 (storage and APIs) is waiting for the owner to check it. Next: phase 4. Progress is the checklist under the table in section 7.
 
 **Working agreement:** one phase per session. At the end of a phase the agent ticks its box in section 7, updates this status line, writes notes for the next phase in section 10, and stops for the owner to check. A new session starts by reading this file, sections 7 and 10 first.
 
@@ -321,7 +321,7 @@ The first-run screen's hook install is added in phase 10. The GitHub sidebar ent
   - [ ] macOS memory readings: not testable on Linux, moved to phase 6a
 - [x] Phase 1: UI foundation, shell, font and renderer (notes in section 10)
 - [x] Phase 2: Dockview windows (notes in section 10)
-- [ ] Phase 3: Durable storage and APIs
+- [x] Phase 3: Durable storage and APIs (notes in section 10)
 - [ ] Phase 4: Rename, modals, layout restore
 - [ ] Phase 5: Settings store
 - [ ] Phase 6: Settings page and themes
@@ -484,4 +484,58 @@ Done in phase 1 (see below).
   - group order and directory
   - the takeover notice
 - The layout API should store what `api.toJSON()` returns per group. The client has this in `layouts` in `terminal-dock.js`; phase 4 wires it to the server.
-- Phase 2 was not committed at the time of writing; ask the owner.
+- Phase 2 was committed on 2026-11-29 (`1998ce4`).
+
+### Phase 3 results (2026-11-29)
+
+**Storage and migration** (`src/lib/termux.js`)
+- State lives in `~/.local/state/web-tmux/state-<port>.json`, or `$XDG_STATE_HOME`, or `$WEB_TMUX_STATE_DIR` (which tests use). The file has mode 0600 in a 0700 directory, and it has `version: 2`.
+- The tmux socket is `/tmp/web-tmux-<uid>-<port>.sock`.
+- No settings file yet: `~/.config/web-tmux/` comes with the settings store in phase 5.
+- **Migration** runs in this order at boot, so no session is lost:
+  1. Use the new socket if a tmux server runs there. Otherwise, if one runs on the old `/tmp/web-termux-<uid>-<port>.sock`, keep using that until it ends (for example at a reboot).
+  2. If the new state file doesn't exist, copy the old `/tmp/web-termux-…json` there. The old file is left in place.
+  3. Load.
+- Old windows named `shell`, the old default, become unnamed and are titled by their command.
+- **Unreadable state file:** it is moved aside to `….bad-<time>`, and nothing is killed. Live sessions are adopted into a "Recovered" group. Leftover sessions are killed only when the state file was read correctly or didn't exist.
+- Internal names: `globalThis.__webTmux` and env `WEB_TMUX_TOKEN`, renamed from `__webTermux` and `TERMUX_TOKEN`. The cookie stays `termux`, because renaming it would log out open tabs for no gain. The file name `termux.js` stays.
+
+**API** (`src/lib/api.js`, a small route table)
+
+| Method and path | Body | Result |
+|---|---|---|
+| `GET /api/state` | | `groups: [{id, name, dir, layout}]` in sidebar order. `sessions: [{id, groupId, name, command, title}]`, where `title` is the name, else the running command |
+| `POST /api/groups` | `{name?, dir?, terminal?}` | 201 with the group, plus `session` (it starts with one terminal unless `terminal: false`) |
+| `PATCH /api/groups/:id` | `{name?, dir?}` | 200. An empty name gives 400. `dir` must be absolute or start with `~/` and must exist; `null` or `""` clears it |
+| `PUT /api/groups/order` | `{ids}` | 204, or 400 unless it lists every group exactly once |
+| `PUT /api/groups/:id/layout` | `{layout}` | 204. It must be an object no larger than 64 KB (413 if over); `null` clears it |
+| `GET /api/groups/:id/running` | | `{busy, sessions: [{…session, running: [{pid, command}]}]}` |
+| `POST /api/sessions` | `{groupId, name?}` | 201. `notice` is set when the group's directory was missing and the terminal started in `~` |
+| `PATCH /api/sessions/:id` | `{name}` | 200. `""` goes back to the command title |
+| `GET /api/sessions/:id/running` | | `{busy, running: [{pid, command}]}` |
+| `DELETE` groups and sessions | | as before |
+
+- **Running check:**
+  - It takes two `ps -A -o pid=,ppid=,stat=,comm=` readings 400 ms apart and counts processes seen in both.
+  - A pane is busy if its process isn't a known shell, or if the shell has a child that isn't on the ignore list (gitstatusd variants).
+  - Stopped jobs are shown as `name (stopped)`.
+- **Running command:** it comes from one `tmux list-panes -a` call in the existing 2-second poll.
+- **Takeover:** when a new viewer opens a session, the old one gets the text frame `{"t":"taken"}` and is closed with code 4001.
+
+**Tests** (`pnpm test`):
+- **Migration** (port 8793): a live server on the legacy socket plus legacy state. The session is kept, renamed to unnamed, answers over WebSocket, and new sessions join the legacy server.
+- **Corrupt state** (port 8794): the session is kept in "Recovered", and the backup is written.
+- **Main flow** (port 8791): every endpoint, the takeover, and a restart that keeps names, directory, layout, order and sessions.
+- They ran twice on a copy; nothing was written to `~/.local/state`. `pnpm build` passes. In the browser, a new group opens with one terminal titled `bash`.
+
+**What a restart of the owner's :8787 does:** the server keeps using `/tmp/web-termux-1000-8787.sock`, so every running session stays. It copies `/tmp/web-termux-1000-8787.json` to `~/.local/state/web-tmux/state-8787.json`. After a reboot it moves to the new socket.
+
+**Gotcha:** in tests, a marker sent as part of the command shows up in the shell's echo before Enter runs. Closing the socket at that point can drop the Enter. Use markers the shell computes, such as `echo X_$((1+1))` waiting for `X_2`.
+
+### Notes for phase 4
+- The client loads state once. Titles from `command` change while programs run, so poll `/api/state` every 2–5 s or add a push. Phases 6b and 10 need this too, so a small shared poller or an SSE stream is worth it now.
+- Debounce layout saves (about 500 ms after `onDidLayoutChange`) to `PUT /api/groups/:id/layout`. Restore from `group.layout` in `onReady`, falling back to the in-memory `layouts` map.
+- Closing a window: call `GET /api/sessions/:id/running` first and show the modal only if `busy`, naming the processes. Deleting a group: use `GET /api/groups/:id/running` for the modal list.
+- On `{t:'taken'}` or close code 4001, show "Opened elsewhere" with **Take over** (reconnect) instead of treating it as an exit.
+- Rename uses `PATCH`, with an empty name going back to the command. Reorder by dragging uses `PUT /api/groups/order`.
+- `POST /api/groups` already creates the first terminal; the client doesn't need a second call.

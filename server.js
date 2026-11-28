@@ -21,7 +21,11 @@ module.exports = {
 };
 
 function bindClient(session, ws) {
-  for (const old of session.clients) old.close();
+  // One viewer per session: the newest takes it, and the old one is told why before it closes.
+  for (const old of session.clients) {
+    if (old.readyState === 1) old.send(JSON.stringify({ t: 'taken' }));
+    old.close(4001, 'opened elsewhere');
+  }
   session.clients.clear();
   termux.detach(session);
   session.clients.add(ws);
@@ -71,7 +75,7 @@ function bindClient(session, ws) {
 function main() {
   const port = Number(process.env.PORT) || 8787;
   process.env.PORT = String(port);
-  process.env.TERMUX_TOKEN = crypto.randomBytes(32).toString('hex');
+  process.env.WEB_TMUX_TOKEN = crypto.randomBytes(32).toString('hex');
   process.env.NEXT_TELEMETRY_DISABLED = '1';
   termux.boot(port);
 
@@ -85,14 +89,14 @@ function main() {
     // /api and /ws stay here. Next route handlers are bundled apart from this process, so they would not see these tmux sessions.
     const server = http.createServer(async (req, res) => {
       if (await handleApi(req, res)) return;
-      if (!termux.allow(req, port, process.env.TERMUX_TOKEN)) {
+      if (!termux.allow(req, port, process.env.WEB_TMUX_TOKEN)) {
         res.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
         res.end(JSON.stringify({ error: 'forbidden' }));
         return;
       }
       const pathname = (req.url || '/').split('?')[0];
       if (req.method === 'GET' && pathname === '/') {
-        res.setHeader('Set-Cookie', `termux=${process.env.TERMUX_TOKEN}; HttpOnly; SameSite=Strict; Path=/`);
+        res.setHeader('Set-Cookie', `termux=${process.env.WEB_TMUX_TOKEN}; HttpOnly; SameSite=Strict; Path=/`);
       }
       handle(req, res, parse(req.url, true));
     });
@@ -105,7 +109,7 @@ function main() {
         else socket.destroy();
         return;
       }
-      if (!termux.allow(req, port, process.env.TERMUX_TOKEN)) {
+      if (!termux.allow(req, port, process.env.WEB_TMUX_TOKEN)) {
         socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
         socket.destroy();
         return;

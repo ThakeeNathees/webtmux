@@ -150,7 +150,7 @@ export default function TerminalApp() {
           </AlertDialogHeader>
           {removingSessions.length > 0 && (
             <ul className="max-h-40 overflow-auto rounded-md border bg-muted/40 px-3 py-2 font-mono text-xs">
-              {removingSessions.map((s) => <li key={s.id} className="truncate py-0.5">{s.name}</li>)}
+              {removingSessions.map((s) => <li key={s.id} className="truncate py-0.5">{s.title ?? s.name}</li>)}
             </ul>
           )}
           <AlertDialogFooter>

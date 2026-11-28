@@ -98,9 +98,12 @@ function GroupActions({ api, containerApi, group }) {
   );
 }
 
+// The window title: the name the owner gave it, else the running command (from the server).
+const titleOf = (s) => s.title ?? s.name ?? 'shell';
+
 // Starting arrangement: columns first, then rows (1 → [a], 2 → [a|b], 3 → [a|b / c], …).
 function addPanel(api, session, index, ids) {
-  const base = { id: session.id, component: 'terminal', title: session.name, params: { sessionId: session.id } };
+  const base = { id: session.id, component: 'terminal', title: titleOf(session), params: { sessionId: session.id } };
   if (index === undefined) {
     const ref = api.activePanel;
     return api.addPanel(ref ? { ...base, position: { referencePanel: ref.id, direction: 'right' } } : base);
@@ -119,7 +122,7 @@ function sync(api, panes) {
   for (const s of panes) {
     const panel = api.getPanel(s.id);
     if (!panel) addPanel(api, s);
-    else if (panel.title !== s.name) panel.api.setTitle(s.name);
+    else if (panel.title !== titleOf(s)) panel.api.setTitle(titleOf(s));
   }
 }
 
@@ -129,7 +132,7 @@ export default function TerminalDock({ group, sessions, onClose, onExit }) {
   const apiRef = useRef(null);
   const panes = sessions.filter((s) => s.groupId === group.id);
   const ctx = { sessions: new Map(panes.map((s) => [s.id, s])), onClose, onExit };
-  const key = panes.map((s) => `${s.id}:${s.name}`).join(',');
+  const key = panes.map((s) => `${s.id}:${titleOf(s)}`).join(',');
 
   useEffect(() => {
     if (apiRef.current) sync(apiRef.current, panes);

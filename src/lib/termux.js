@@ -9,10 +9,17 @@ const path = require('path');
 const MAX_BUFFER = 256 * 1024;
 const MAX_SESSIONS = 24;
 const MAX_GROUPS = 40;
+const MAX_LAYOUT_BYTES = 64 * 1024;
+const MAX_DIR = 4096;
+
+// Shells count as "idle" when they are the pane's process and have no other children.
+const SHELLS = new Set(['bash', 'zsh', 'fish', 'sh', 'dash', 'ksh', 'mksh', 'tcsh', 'csh', 'nu', 'xonsh', 'elvish']);
+// Long-lived helpers that prompts start as children of the shell. They are not "something running".
+const IGNORED_CHILDREN = new Set(['gitstatusd', 'gitstatusd-linux-x86_64', 'gitstatusd-linux-aarch64', 'gitstatusd-darwin-arm64', 'gitstatusd-darwin-x86_64']);
 
 // One store for this process. server.js owns it; nothing else should boot a second copy.
-const rt = globalThis.__webTermux || (globalThis.__webTermux = {
-  groups: new Map(),
+const rt = globalThis.__webTmux || (globalThis.__webTmux = {
+  groups: new Map(), // insertion order is the sidebar order
   sessions: new Map(),
   socketPath: '',
   statePath: '',
@@ -77,12 +84,18 @@ function clamp(n, lo, hi) {
   return n;
 }
 
-function runtimePaths(port) {
+// Where things live. State is durable (XDG state dir); the socket stays short (108-byte limit).
+// The legacy paths are where versions before phase 3 kept them, in the temp directory.
+function runtimePaths(port, env = process.env) {
   const uid = typeof process.getuid === 'function' ? process.getuid() : 'user';
   const tag = `${uid}-${port}`;
+  const stateDir = env.WEB_TMUX_STATE_DIR
+    || path.join(env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'), 'web-tmux');
   return {
-    socket: path.join(os.tmpdir(), `web-termux-${tag}.sock`),
-    state: path.join(os.tmpdir(), `web-termux-${tag}.json`),
+    socket: path.join(os.tmpdir(), `web-tmux-${tag}.sock`),
+    state: path.join(stateDir, `state-${port}.json`),
+    legacySocket: path.join(os.tmpdir(), `web-termux-${tag}.sock`),
+    legacyState: path.join(os.tmpdir(), `web-termux-${tag}.json`),
   };
 }
 
@@ -94,6 +107,7 @@ function tmuxEnv() {
   const env = { ...process.env };
   delete env.TMUX;
   delete env.TMUX_PANE;
+  delete env.WEB_TMUX_TOKEN;
   delete env.TERMUX_TOKEN;
   return env;
 }
@@ -109,39 +123,84 @@ function runTmux(args) {
   return r.stdout;
 }
 
-function listIds() {
-  const r = spawnSync('tmux', ['-S', rt.socketPath, 'list-sessions', '-F', '#{session_name}'], {
+// Lists live panes: session name, pane pid, foreground command. Null-safe for "no server".
+function listPanes(socketPath = rt.socketPath) {
+  const r = spawnSync('tmux', ['-S', socketPath, 'list-panes', '-a', '-F', '#{session_name}\t#{pane_pid}\t#{pane_current_command}'], {
     encoding: 'utf8',
     timeout: 3000,
     env: tmuxEnv(),
   });
   if (r.error) throw r.error;
-  if (r.status === 0) return new Set(r.stdout.split('\n').map((s) => s.trim()).filter(Boolean));
-  const err = r.stderr || '';
-  if (/error connecting/i.test(err)) {
-    try { fs.unlinkSync(rt.socketPath); } catch (_) { /* already gone */ }
-    return new Set();
+  if (r.status === 0) {
+    const panes = new Map();
+    for (const line of r.stdout.split('\n')) {
+      const [id, pid, command] = line.split('\t');
+      if (id && !panes.has(id)) panes.set(id, { pid: Number(pid), command: command || '' });
+    }
+    return panes;
   }
-  if (/no server running|no sessions/i.test(err)) return new Set();
+  const err = r.stderr || '';
+  if (/error connecting|no server running|no sessions|No such file/i.test(err)) return new Map();
   throw new Error(err.trim().slice(0, 200) || 'tmux list failed');
+}
+
+function serverAlive(socketPath) {
+  try { return listPanes(socketPath).size > 0; } catch (_) { return false; }
 }
 
 function save() {
   const data = JSON.stringify({
-    groups: [...rt.groups.values()],
+    version: 2,
+    groups: [...rt.groups.values()].map(({ id, name, dir, layout }) => ({ id, name, dir, layout })),
     sessions: [...rt.sessions.values()].map(({ id, groupId, name }) => ({ id, groupId, name })),
   });
+  fs.mkdirSync(path.dirname(rt.statePath), { recursive: true, mode: 0o700 });
   const tmp = `${rt.statePath}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, data);
+  fs.writeFileSync(tmp, data, { mode: 0o600 });
   fs.renameSync(tmp, rt.statePath);
 }
 
+// Reads the state file. "missing" is a first run; "bad" means it exists but can't be used,
+// in which case nothing may be pruned, because we don't know which sessions it listed.
+function readState() {
+  let text;
+  try {
+    text = fs.readFileSync(rt.statePath, 'utf8');
+  } catch (err) {
+    if (err.code === 'ENOENT') return { status: 'missing', data: { groups: [], sessions: [] } };
+    return { status: 'bad', data: { groups: [], sessions: [] } };
+  }
+  try {
+    const data = JSON.parse(text);
+    if (!data || typeof data !== 'object') throw new Error('not an object');
+    return { status: 'ok', data };
+  } catch (_) {
+    const aside = `${rt.statePath}.bad-${Date.now()}`;
+    try { fs.renameSync(rt.statePath, aside); } catch (_) { /* leave it */ }
+    process.stderr.write(`web-tmux: state file unreadable, moved to ${aside}\n`);
+    return { status: 'bad', data: { groups: [], sessions: [] } };
+  }
+}
+
+function cleanDir(value) {
+  if (typeof value !== 'string' || !value || value.length > MAX_DIR) return null;
+  return value;
+}
+
+function cleanLayout(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  try {
+    return JSON.stringify(value).length <= MAX_LAYOUT_BYTES ? value : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 function load() {
-  let data = { groups: [], sessions: [] };
-  try { data = JSON.parse(fs.readFileSync(rt.statePath, 'utf8')); } catch (_) { /* first run */ }
+  const { status, data } = readState();
   let live = null;
   try {
-    live = listIds();
+    live = listPanes();
   } catch (err) {
     const missing = err.code === 'ENOENT';
     process.stderr.write(missing ? 'web-tmux: tmux not installed\n' : `web-tmux: tmux: ${err.message}\n`);
@@ -149,23 +208,43 @@ function load() {
   const keep = new Set();
   for (const g of Array.isArray(data.groups) ? data.groups : []) {
     if (!g || !validId(g.id)) continue;
-    rt.groups.set(g.id, { id: g.id, name: label(g.name, 'group') });
+    rt.groups.set(g.id, {
+      id: g.id, name: label(g.name, 'group'), dir: cleanDir(g.dir), layout: cleanLayout(g.layout),
+    });
   }
+  const v1 = !data.version;
   for (const s of Array.isArray(data.sessions) ? data.sessions : []) {
     if (!s || !validId(s.id) || !rt.groups.has(s.groupId)) continue;
     if (live && !live.has(s.id)) continue;
-    rt.sessions.set(s.id, {
-      id: s.id, groupId: s.groupId, name: label(s.name, 'shell'), clients: new Set(), pty: null, dead: false,
-    });
+    // Before phase 3 every window had a name, "shell" by default. That default now means "use the command".
+    let name = label(s.name, '') || null;
+    if (v1 && name === 'shell') name = null;
+    rt.sessions.set(s.id, newSession(s.id, s.groupId, name, live && live.get(s.id)));
     keep.add(s.id);
   }
   if (!live) return;
-  for (const id of live) {
-    if (!keep.has(id)) {
+  const untracked = [...live.keys()].filter((id) => !keep.has(id));
+  if (status === 'ok' || status === 'missing') {
+    // The state file is the record of what we own; anything else on our socket is a leftover.
+    for (const id of untracked) {
       try { runTmux(['kill-session', '-t', id]); } catch (_) { /* already gone */ }
+    }
+  } else if (untracked.length) {
+    // Unreadable state: keep the sessions and give them a group, so nothing is lost.
+    const group = { id: crypto.randomBytes(8).toString('hex'), name: 'Recovered', dir: null, layout: null };
+    rt.groups.set(group.id, group);
+    for (const id of untracked) {
+      if (validId(id)) rt.sessions.set(id, newSession(id, group.id, null, live.get(id)));
     }
   }
   save();
+}
+
+function newSession(id, groupId, name, pane) {
+  return {
+    id, groupId, name, command: pane ? pane.command : '', pid: pane ? pane.pid : 0,
+    clients: new Set(), pty: null, dead: false,
+  };
 }
 
 function detach(session) {
@@ -201,20 +280,43 @@ function killSession(session) {
   save();
 }
 
+function expandDir(dir) {
+  if (dir === '~') return os.homedir();
+  if (dir.startsWith('~/')) return path.join(os.homedir(), dir.slice(2));
+  return dir;
+}
+
+function isDir(dir) {
+  try { return fs.statSync(dir).isDirectory(); } catch (_) { return false; }
+}
+
+// Start directory order: the group's directory, then home. (Settings default joins in phase 5.)
+function startDir(group) {
+  if (group && group.dir) {
+    const dir = expandDir(group.dir);
+    if (isDir(dir)) return { dir, notice: '' };
+    return { dir: os.homedir(), notice: `${group.dir} is missing, started in ~` };
+  }
+  return { dir: os.homedir(), notice: '' };
+}
+
 function spawnSession(groupId, name) {
   const id = crypto.randomBytes(8).toString('hex');
   const shell = process.env.SHELL || '/bin/bash';
-  runTmux(['new-session', '-d', '-s', id, '-c', os.homedir(), shell]);
+  const { dir, notice } = startDir(rt.groups.get(groupId));
+  runTmux(['new-session', '-d', '-s', id, '-c', dir, shell]);
   try { runTmux(['set-option', '-t', id, 'history-limit', '2000']); } catch (_) { /* default is enough */ }
   hideStatus(id);
   // Without this, xterm.js turns the wheel into Up/Down keys and the shell walks its history.
   try { runTmux(['set-option', '-t', id, 'mouse', 'on']); } catch (_) { /* wheel stays as arrow keys */ }
   // tmux drops OSC 8 hyperlinks unless told the outer terminal supports them. Fixed index: no duplicates.
   try { runTmux(['set-option', '-s', 'terminal-features[100]', 'xterm-256color:hyperlinks']); } catch (_) { /* plain URLs still work */ }
-  const session = { id, groupId, name, clients: new Set(), pty: null, dead: false };
+  let pane;
+  try { pane = listPanes().get(id); } catch (_) { /* filled in by the poll */ }
+  const session = newSession(id, groupId, name, pane);
   rt.sessions.set(id, session);
   save();
-  return session;
+  return { session, notice };
 }
 
 // The window title bar replaces tmux's status line, so it is turned off per session.
@@ -234,10 +336,21 @@ function capture(id) {
   return Buffer.from(out);
 }
 
+function sessionView(s) {
+  return {
+    id: s.id, groupId: s.groupId, name: s.name, command: s.command,
+    title: s.name || s.command || 'shell',
+  };
+}
+
+function groupView(g) {
+  return { id: g.id, name: g.name, dir: g.dir, layout: g.layout };
+}
+
 function snapshot() {
   return {
-    groups: [...rt.groups.values()],
-    sessions: [...rt.sessions.values()].map((s) => ({ id: s.id, groupId: s.groupId, name: s.name })),
+    groups: [...rt.groups.values()].map(groupView),
+    sessions: [...rt.sessions.values()].map(sessionView),
   };
 }
 
@@ -249,12 +362,78 @@ function freeName(base) {
   return `${base} ${i}`;
 }
 
-function createGroup(name) {
+// Checks a directory given by the client: absolute or ~-relative, and it must exist now.
+function checkDir(value) {
+  if (value === null || value === '') return { dir: null };
+  if (typeof value !== 'string' || value.length > MAX_DIR || /[\u0000-\u001f]/.test(value)) return { error: 'bad directory' };
+  if (!path.isAbsolute(value) && value !== '~' && !value.startsWith('~/')) return { error: 'directory must be absolute' };
+  if (!isDir(expandDir(value))) return { error: 'directory not found' };
+  return { dir: value };
+}
+
+// A new group starts with one terminal unless the caller says otherwise.
+function createGroup(name, opts = {}) {
   if (rt.groups.size >= MAX_GROUPS) return { status: 400, body: { error: 'too many groups' } };
-  const group = { id: crypto.randomBytes(8).toString('hex'), name: label(name, '') || freeName('group') };
+  let dir = null;
+  if (opts.dir !== undefined) {
+    const checked = checkDir(opts.dir);
+    if (checked.error) return { status: 400, body: { error: checked.error } };
+    dir = checked.dir;
+  }
+  const group = { id: crypto.randomBytes(8).toString('hex'), name: label(name, '') || freeName('group'), dir, layout: null };
   rt.groups.set(group.id, group);
   save();
-  return { status: 201, body: group };
+  const body = groupView(group);
+  if (opts.terminal !== false) {
+    const made = createSession(group.id);
+    if (made.status === 201) body.session = made.body;
+    else body.error = made.body.error;
+  }
+  return { status: 201, body };
+}
+
+function updateGroup(id, patch) {
+  const group = rt.groups.get(id);
+  if (!group) return { status: 404, body: { error: 'missing' } };
+  if (!patch || typeof patch !== 'object') return { status: 400, body: { error: 'bad request' } };
+  if (patch.name !== undefined) {
+    const name = label(patch.name, '');
+    if (!name) return { status: 400, body: { error: 'name required' } };
+    group.name = name;
+  }
+  if (patch.dir !== undefined) {
+    const checked = checkDir(patch.dir);
+    if (checked.error) return { status: 400, body: { error: checked.error } };
+    group.dir = checked.dir;
+  }
+  save();
+  return { status: 200, body: groupView(group) };
+}
+
+function setLayout(id, layout) {
+  const group = rt.groups.get(id);
+  if (!group) return { status: 404, body: { error: 'missing' } };
+  if (layout === null) {
+    group.layout = null;
+  } else {
+    const clean = cleanLayout(layout);
+    if (!clean) return { status: 400, body: { error: 'bad layout' } };
+    group.layout = clean;
+  }
+  save();
+  return { status: 204 };
+}
+
+function setGroupOrder(ids) {
+  if (!Array.isArray(ids) || ids.length !== rt.groups.size || new Set(ids).size !== ids.length
+    || !ids.every((id) => rt.groups.has(id))) {
+    return { status: 400, body: { error: 'order must list every group once' } };
+  }
+  const ordered = ids.map((id) => rt.groups.get(id));
+  rt.groups.clear();
+  for (const g of ordered) rt.groups.set(g.id, g);
+  save();
+  return { status: 204 };
 }
 
 function deleteGroup(id) {
@@ -271,11 +450,23 @@ function createSession(groupId, name) {
   if (rt.sessions.size >= MAX_SESSIONS) return { status: 400, body: { error: 'too many terminals' } };
   if (!rt.groups.has(groupId)) return { status: 400, body: { error: 'unknown group' } };
   try {
-    const session = spawnSession(groupId, label(name, 'shell'));
-    return { status: 201, body: { id: session.id, groupId: session.groupId, name: session.name } };
+    const { session, notice } = spawnSession(groupId, label(name, '') || null);
+    const body = sessionView(session);
+    if (notice) body.notice = notice;
+    return { status: 201, body };
   } catch (err) {
     return { status: 500, body: { error: err.message || 'tmux failed' } };
   }
+}
+
+function updateSession(id, patch) {
+  const session = rt.sessions.get(id);
+  if (!session) return { status: 404, body: { error: 'missing' } };
+  if (!patch || typeof patch !== 'object' || patch.name === undefined) return { status: 400, body: { error: 'bad request' } };
+  // An empty name goes back to the running command as the title.
+  session.name = label(patch.name, '') || null;
+  save();
+  return { status: 200, body: sessionView(session) };
 }
 
 function deleteSession(id) {
@@ -285,20 +476,110 @@ function deleteSession(id) {
   return { status: 204 };
 }
 
+// --- Running check -------------------------------------------------------------------------
+
+// One reading of every process: pid → { ppid, stat, command }. `ps -A` works on Linux and macOS.
+function processTable() {
+  const r = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,stat=,comm='], { encoding: 'utf8', timeout: 3000 });
+  const table = new Map();
+  if (r.status !== 0 || !r.stdout) return table;
+  for (const line of r.stdout.split('\n')) {
+    const m = line.trim().match(/^(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/);
+    if (m) table.set(Number(m[1]), { ppid: Number(m[2]), stat: m[3], command: path.basename(m[4].trim()) });
+  }
+  return table;
+}
+
+function busyIn(table, panePid) {
+  const found = new Map();
+  const pane = table.get(panePid);
+  if (!pane) return found;
+  // The pane's own process is not a shell (the shell exec'd a program, or there never was one).
+  if (!SHELLS.has(pane.command.replace(/^-/, ''))) found.set(panePid, pane.command);
+  for (const [pid, p] of table) {
+    if (p.ppid !== panePid || IGNORED_CHILDREN.has(p.command)) continue;
+    found.set(pid, p.stat.startsWith('T') ? `${p.command} (stopped)` : p.command);
+  }
+  return found;
+}
+
+const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+// What is running in each session: processes seen in two readings 400 ms apart, so a prompt
+// helper that lives for a moment doesn't count. Returns { [sessionId]: [{ pid, command }] }.
+async function runningIn(sessions) {
+  const panes = listPanes();
+  const first = processTable();
+  await sleep(400);
+  const second = processTable();
+  const out = {};
+  for (const s of sessions) {
+    const pane = panes.get(s.id);
+    if (!pane) { out[s.id] = []; continue; }
+    const a = busyIn(first, pane.pid);
+    const b = busyIn(second, pane.pid);
+    out[s.id] = [...b].filter(([pid]) => a.has(pid)).map(([pid, command]) => ({ pid, command }));
+  }
+  return out;
+}
+
+async function sessionRunning(id) {
+  const session = rt.sessions.get(id);
+  if (!session) return { status: 404, body: { error: 'missing' } };
+  const running = (await runningIn([session]))[id];
+  return { status: 200, body: { id, running, busy: running.length > 0 } };
+}
+
+async function groupRunning(id) {
+  if (!rt.groups.has(id)) return { status: 404, body: { error: 'missing' } };
+  const sessions = [...rt.sessions.values()].filter((s) => s.groupId === id);
+  const byId = await runningIn(sessions);
+  return {
+    status: 200,
+    body: {
+      id,
+      sessions: sessions.map((s) => ({ ...sessionView(s), running: byId[s.id] })),
+      busy: sessions.some((s) => byId[s.id].length > 0),
+    },
+  };
+}
+
+// --- Boot ----------------------------------------------------------------------------------
+
+// Picks the socket and state file, migrating from the temp directory without losing sessions:
+// a tmux server still running on the old socket keeps being used until it ends (e.g. a reboot).
+function choosePaths(port) {
+  const paths = runtimePaths(port);
+  let socket = paths.socket;
+  if (!serverAlive(paths.socket) && serverAlive(paths.legacySocket)) socket = paths.legacySocket;
+  // Copy the old state once, before load() reads it; the old file is left in place.
+  if (!fs.existsSync(paths.state) && fs.existsSync(paths.legacyState)) {
+    fs.mkdirSync(path.dirname(paths.state), { recursive: true, mode: 0o700 });
+    fs.copyFileSync(paths.legacyState, paths.state);
+    fs.chmodSync(paths.state, 0o600);
+  }
+  return { socket, state: paths.state };
+}
+
+function poll() {
+  let live;
+  try { live = listPanes(); } catch (_) { return; }
+  for (const session of [...rt.sessions.values()]) {
+    const pane = live.get(session.id);
+    if (!pane) { endSession(session); continue; }
+    session.command = pane.command;
+    session.pid = pane.pid;
+  }
+}
+
 function boot(port) {
   if (rt.booted) return;
-  const paths = runtimePaths(port);
+  const paths = choosePaths(port);
   rt.socketPath = paths.socket;
   rt.statePath = paths.state;
   rt.booted = true;
   load();
-  const timer = setInterval(() => {
-    let live;
-    try { live = listIds(); } catch (_) { return; }
-    for (const session of [...rt.sessions.values()]) {
-      if (!live.has(session.id)) endSession(session);
-    }
-  }, 2000);
+  const timer = setInterval(poll, 2000);
   timer.unref();
 }
 
@@ -311,8 +592,9 @@ function getSession(id) {
 }
 
 module.exports = {
-  allow, pushChunk, cookieToken, sameToken, clamp, MAX_BUFFER, runtimePaths,
+  allow, pushChunk, cookieToken, sameToken, clamp, MAX_BUFFER, MAX_LAYOUT_BYTES, runtimePaths,
   tmuxEnv, capture, hideStatus, boot, detachAll, getSession, endSession,
-  snapshot, createGroup, deleteGroup, createSession, deleteSession, detach,
+  snapshot, createGroup, updateGroup, setLayout, setGroupOrder, deleteGroup,
+  createSession, updateSession, deleteSession, sessionRunning, groupRunning, detach,
   socketPath: () => rt.socketPath,
 };
