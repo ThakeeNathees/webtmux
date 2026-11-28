@@ -1,0 +1,170 @@
+'use client';
+
+import { createContext, useContext, useEffect, useReducer, useRef } from 'react';
+import { DockviewReact } from 'dockview-react';
+import 'dockview-react/dist/styles/dockview.css';
+import { AppWindow, LayoutGrid, Maximize2, Minimize2, SquareTerminal, X } from 'lucide-react';
+import TerminalPane from './terminal-pane';
+import { cn } from '@/lib/utils';
+
+// Dockview's spaced theme supplies the layout rules (gaps, rounded windows); globals.css maps its
+// colors to our tokens under .wt-dock.
+const THEME = { name: 'web-tmux', className: 'dockview-theme-abyss-spaced', colorScheme: 'dark' };
+
+// Arrangement per group, kept in memory while the page is open. Saved on the server in phase 3/4.
+const layouts = new Map();
+
+const DockContext = createContext(null);
+
+// Re-renders the caller whenever one of the given dockview events fires.
+function useEvents(subscribe) {
+  const [, bump] = useReducer((n) => n + 1, 0);
+  useEffect(() => {
+    const subs = subscribe(bump);
+    return () => subs.forEach((s) => s.dispose());
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+function TerminalPanel({ api, params }) {
+  const ctx = useContext(DockContext);
+  const session = ctx.sessions.get(params.sessionId);
+  if (!session) return null;
+  return <TerminalPane session={session} panelApi={api} onExit={ctx.onExit} />;
+}
+
+function IconButton({ label, onClick, children, className }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      // Keep dockview from starting a drag or stealing focus from the terminal.
+      onPointerDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={(e) => { e.stopPropagation(); onClick(); }}
+      className={cn(
+        'flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground',
+        className,
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Tab({ api, params }) {
+  const ctx = useContext(DockContext);
+  useEvents((bump) => [api.onDidTitleChange(bump), api.onDidActiveChange(bump)]);
+  const session = ctx.sessions.get(params.sessionId);
+  return (
+    <div className="group/tab flex h-full min-w-0 items-center gap-1.5 pl-2.5 pr-1 text-xs">
+      <SquareTerminal className="size-3.5 shrink-0 text-muted-foreground" />
+      <span className="truncate font-medium">{api.title}</span>
+      <IconButton
+        label={`Close ${api.title}`}
+        className="size-5 opacity-60 group-hover/tab:opacity-100"
+        onClick={() => session && ctx.onClose(session)}
+      >
+        <X className="size-3" />
+      </IconButton>
+    </div>
+  );
+}
+
+function GroupActions({ api, containerApi, group }) {
+  useEvents((bump) => [api.onDidLocationChange(bump), containerApi.onDidMaximizedGroupChange(bump)]);
+  const floating = api.location.type === 'floating';
+  const maximized = !floating && api.isMaximized();
+  return (
+    <div className="flex h-full items-center gap-0.5 pr-1.5">
+      {floating ? (
+        <IconButton label="Dock window" onClick={() => api.moveTo({ position: 'right' })}>
+          <LayoutGrid className="size-3.5" />
+        </IconButton>
+      ) : (
+        <IconButton label="Float window" onClick={() => containerApi.addFloatingGroup(group)}>
+          <AppWindow className="size-3.5" />
+        </IconButton>
+      )}
+      {!floating && (
+        <IconButton
+          label={maximized ? 'Restore' : 'Maximize'}
+          onClick={() => (maximized ? api.exitMaximized() : api.maximize())}
+        >
+          {maximized ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+        </IconButton>
+      )}
+    </div>
+  );
+}
+
+// Starting arrangement: columns first, then rows (1 → [a], 2 → [a|b], 3 → [a|b / c], …).
+function addPanel(api, session, index, ids) {
+  const base = { id: session.id, component: 'terminal', title: session.name, params: { sessionId: session.id } };
+  if (index === undefined) {
+    const ref = api.activePanel;
+    return api.addPanel(ref ? { ...base, position: { referencePanel: ref.id, direction: 'right' } } : base);
+  }
+  if (index === 0) return api.addPanel(base);
+  if (index === 1) return api.addPanel({ ...base, position: { referencePanel: ids[0], direction: 'right' } });
+  return api.addPanel({ ...base, position: { referencePanel: ids[index - 2], direction: 'below' } });
+}
+
+// Makes the panels match the group's sessions: adds new ones, removes gone ones, updates titles.
+function sync(api, panes) {
+  const wanted = new Map(panes.map((s) => [s.id, s]));
+  for (const panel of [...api.panels]) {
+    if (!wanted.has(panel.id)) api.removePanel(panel);
+  }
+  for (const s of panes) {
+    const panel = api.getPanel(s.id);
+    if (!panel) addPanel(api, s);
+    else if (panel.title !== s.name) panel.api.setTitle(s.name);
+  }
+}
+
+const components = { terminal: TerminalPanel };
+
+export default function TerminalDock({ group, sessions, onClose, onExit }) {
+  const apiRef = useRef(null);
+  const panes = sessions.filter((s) => s.groupId === group.id);
+  const ctx = { sessions: new Map(panes.map((s) => [s.id, s])), onClose, onExit };
+  const key = panes.map((s) => `${s.id}:${s.name}`).join(',');
+
+  useEffect(() => {
+    if (apiRef.current) sync(apiRef.current, panes);
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Don't clear apiRef here: StrictMode runs this cleanup once right after mount, while the dock lives on.
+  useEffect(() => () => {
+    const api = apiRef.current;
+    if (api) layouts.set(group.id, api.toJSON());
+  }, [group.id]);
+
+  return (
+    <DockContext.Provider value={ctx}>
+      <div className="wt-dock min-h-0 flex-1">
+        <DockviewReact
+          theme={THEME}
+          components={components}
+          defaultTabComponent={Tab}
+          rightHeaderActionsComponent={GroupActions}
+          singleTabMode="default"
+          onReady={({ api }) => {
+            apiRef.current = api;
+            const saved = layouts.get(group.id);
+            if (saved) {
+              try { api.fromJSON(saved); } catch (_) { api.clear(); }
+            }
+            if (!api.panels.length) {
+              const ids = panes.map((s) => s.id);
+              panes.forEach((s, i) => addPanel(api, s, i, ids));
+            }
+            sync(api, panes);
+            api.onDidLayoutChange(() => { if (apiRef.current === api) layouts.set(group.id, api.toJSON()); });
+          }}
+        />
+      </div>
+    </DockContext.Provider>
+  );
+}

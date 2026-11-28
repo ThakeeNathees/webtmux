@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import AppSidebar from './app-sidebar';
-import TerminalGrid from './terminal-grid';
+import TerminalArea from './terminal-area';
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -123,7 +123,7 @@ export default function TerminalApp() {
             </form>
           )}
         </header>
-        <TerminalGrid
+        <TerminalArea
           group={group}
           sessions={state.sessions}
           onAddGroup={addGroup}

@@ -111,6 +111,63 @@
   }
 }
 
+/* Dockview windows. Layout rules come from its spaced theme; every color comes from our tokens. */
+.wt-dock .dockview-theme-abyss-spaced {
+  color-scheme: inherit;
+  --dv-group-view-background-color: var(--background);
+  --dv-tabs-and-actions-container-background-color: var(--card);
+  --dv-tabs-and-actions-container-height: 34px;
+  --dv-tabs-and-actions-container-font-size: 12px;
+  --dv-tab-font-size: 12px;
+  --dv-tab-margin-block: 4px;
+  --dv-tab-margin-inline: 2px;
+  --dv-tab-border-radius: 6px;
+  --dv-border-radius: var(--radius);
+  --dv-spacing-padding: 6px;
+  --dv-tab-divider-color: transparent;
+  --dv-activegroup-visiblepanel-tab-background-color: var(--accent);
+  --dv-activegroup-visiblepanel-tab-color: var(--foreground);
+  --dv-activegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-activegroup-hiddenpanel-tab-color: var(--muted-foreground);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--secondary);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--muted-foreground);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--muted-foreground);
+  --dv-separator-border: transparent;
+  --dv-paneview-header-border-color: var(--border);
+  --dv-sash-color: transparent;
+  --dv-active-sash-color: var(--primary);
+  --dv-icon-hover-background-color: var(--accent);
+  --dv-drag-over-background-color: color-mix(in oklch, var(--primary) 18%, transparent);
+  --dv-drag-over-border-color: var(--primary);
+  --dv-drag-over-border: 1px solid var(--primary);
+  --dv-edge-dock-indicator-color: var(--primary);
+  --dv-floating-box-shadow: 0 16px 48px -12px oklch(0 0 0 / 70%), 0 2px 8px oklch(0 0 0 / 40%);
+  --dv-floating-border: 1px solid var(--border);
+  --dv-floating-group-border: 1px solid var(--border);
+  --dv-floating-titlebar-background-color: var(--card);
+  --dv-tabs-container-scrollbar-color: var(--border);
+  --dv-scrollbar-background-color: var(--border);
+  --dv-context-menu-background-color: var(--popover);
+  --dv-context-menu-color: var(--popover-foreground);
+  --dv-dnd-compass-color: var(--primary);
+}
+/* Windows: a thin border around each group, and a highlight on the one with focus. */
+.wt-dock .dv-groupview {
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-window);
+}
+.wt-dock .dv-groupview.dv-active-group {
+  border-color: color-mix(in oklch, var(--primary) 45%, var(--border));
+}
+.wt-dock .dv-groupview .dv-content-container {
+  background-color: var(--term-background) !important;
+}
+/* Our tab draws its own close button. */
+.wt-dock .dv-default-tab-action {
+  display: none;
+}
+
 /* xterm fills its window; the WebGL canvas sits inside .xterm-screen. */
 .xterm {
   height: 100%;

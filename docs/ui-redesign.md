@@ -1,6 +1,6 @@
 # UI redesign plan
 
-**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phase 1 (UI foundation) done on 2026-11-29 and waiting for the owner to check it. Next: phase 2. Progress is the checklist under the table in section 7.
+**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1 and 2 done on 2026-11-29. Phase 2 (Dockview windows) is waiting for the owner to check it. Next: phase 3. Progress is the checklist under the table in section 7.
 
 **Working agreement:** one phase per session. At the end of a phase the agent ticks its box in section 7, updates this status line, writes notes for the next phase in section 10, and stops for the owner to check. A new session starts by reading this file, sections 7 and 10 first.
 
@@ -320,7 +320,7 @@ The first-run screen's hook install is added in phase 10. The GitHub sidebar ent
   - [ ] Cursor permission wait: moved to phase 9
   - [ ] macOS memory readings: not testable on Linux, moved to phase 6a
 - [x] Phase 1: UI foundation, shell, font and renderer (notes in section 10)
-- [ ] Phase 2: Dockview windows
+- [x] Phase 2: Dockview windows (notes in section 10)
 - [ ] Phase 3: Durable storage and APIs
 - [ ] Phase 4: Rename, modals, layout restore
 - [ ] Phase 5: Settings store
@@ -349,13 +349,13 @@ The first-run screen's hook install is added in phase 10. The GitHub sidebar ent
 | Claude runs with permissions bypassed on the owner's machine | Permission-based "Needs you" will be rare | Confirm `AskUserQuestion` works as a signal |
 | Claude interrupt fallback is a guess from keystrokes | The dot can be briefly wrong | Refine with the indicator behavior later |
 | Agent hooks can change between versions | Status can silently stop working | Record tested versions; show last event time per agent in the hook card |
-| Switching groups reattaches terminals | Brief redraw, only recent scrollback replayed | Keep today's behavior; revisit after phase 2 |
+| Switching groups reattaches terminals | Brief redraw, only recent scrollback replayed | Kept in phase 2: the dock is rebuilt per group, and the arrangement is restored from memory. Keeping every group mounted (hidden) would avoid the reattach; decide with the owner |
 
 ## 9. Technical constraints
 
 - One viewer per session: a new connection closes the old one (`server.js`, `bindClient`).
 - Unmounting a pane drops its WebSocket. Dockview must keep panel content mounted when tabbed, moved or floated. Verified in phase 0 with `dockview-react@8.10.0` and React 19 (section 10).
-- The terminal effect depends on the session name, so renaming reconnects. Fix in phase 2, before rename.
+- The terminal effect depends on the session name, so renaming reconnects. Fixed in phase 2: it depends on the session id only.
 - New features need API routes and saved state (`src/lib/api.js`, `src/lib/termux.js`).
 - Unix socket paths are limited to 108 bytes.
 - The browser loads state once and does not refresh it. Memory and CPU usage (phase 6b) and agent status (phase 10) need polling or a push from the server.
@@ -442,4 +442,46 @@ Done in phase 1 (see below).
 - Dispose WebGL for hidden panels and load it again when they are shown (Chrome keeps 16 live contexts). Proposal, not tested: skip `fit()` while a panel is detached.
 - Theme Dockview from the existing tokens in `globals.css`. Don't add new colors.
 - After `shadcn add`, check for `from "cn"` imports and global key handlers.
-- Nothing has been committed yet (phases 0 and 1); ask the owner.
+- Phases 0 and 1 were committed on 2026-11-29 (`f3375a7`, `5d8e615`).
+
+### Phase 2 results (2026-11-29)
+
+**Built**
+- `src/components/terminal-dock.js` uses `dockview-react@8.10.0`, with one dock per group, keyed by group id.
+- Window chrome:
+  - Each window's title bar is a Dockview tab with an icon, the name and a close button.
+  - Each window header has "Float window", or "Dock window" when floating, and "Maximize", or "Restore" when maximized.
+  - Drag a tab to dock, split or make tabs.
+- Panels follow the sessions (`sync()`): new sessions open to the right of the active window, gone ones are removed, and titles update.
+- The starting arrangement is a two-column grid.
+- The arrangement per group is kept in memory (`layouts` map) while the page is open. Switching groups and back restores it, but a reload resets it. Saving it on the server is phase 3/4.
+- `src/components/terminal-pane.js` is now only the terminal body:
+  - The effect depends on `session.id` only.
+  - WebGL is on only while the panel is visible, and is disposed when the panel is hidden or the context is lost.
+  - `fit()` runs only when the element is attached and has a size.
+  - Making a panel active focuses its terminal.
+- `src/components/terminal-grid.js` was renamed to `terminal-area.js`. It holds the empty states and the dock.
+- Colors: Dockview's `dockview-theme-abyss-spaced` supplies the layout rules. `.wt-dock` in `globals.css` maps every `--dv-*` color to our tokens. The active window gets a primary-tinted border.
+
+**Checked** on the copy (port 8792):
+- **No reconnects while rearranging.** A WebSocket counter stayed at 0 through float, typing in the float, docking back, maximize, restore, dragging a tab into another window, and switching tabs.
+- **Hidden tabs:** a hidden tab drops its WebGL context and gets it back when shown, and its boxes still join.
+- **Other operations:** adding a terminal opens exactly one new connection. The tab close button, `exit`, closing the last window (empty state), and switching groups and back (same arrangement) all work.
+- `pnpm test` and `pnpm build` pass.
+
+**Gotchas**
+- Chrome automation (CDP mouse drag) does not fire HTML5 drag and drop, which Dockview uses. Drags were tested by dispatching `dragstart`/`dragover`/`drop` events. The owner should try a real mouse drag.
+- React StrictMode (on in Next dev) runs effect cleanups once right after mount. Don't clear refs set in `onReady` from a cleanup. That bug left the dock not updating.
+- Header buttons stop `pointerdown` so they don't start a Dockview drag, and they prevent `mousedown` so the terminal keeps focus.
+
+### Notes for phase 3
+- Server work only (no UI): durable storage under `~/.config/web-tmux/` and `~/.local/state/web-tmux/`, with migration from the temp directory (keep live sessions, see section 9 for socket length). Then the APIs for:
+  - renaming groups and windows
+  - the running command
+  - creating a group with a terminal
+  - the running check (two readings, see phase 0)
+  - layout
+  - group order and directory
+  - the takeover notice
+- The layout API should store what `api.toJSON()` returns per group. The client has this in `layouts` in `terminal-dock.js`; phase 4 wires it to the server.
+- Phase 2 was not committed at the time of writing; ask the owner.

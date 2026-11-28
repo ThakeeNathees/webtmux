@@ -1,7 +1,7 @@
 'use client';
 
 import { Plus, SquareTerminal } from 'lucide-react';
-import TerminalPane from './terminal-pane';
+import TerminalDock from './terminal-dock';
 import { Button } from '@/components/ui/button';
 
 function Empty({ title, action, onClick }) {
@@ -19,15 +19,10 @@ function Empty({ title, action, onClick }) {
   );
 }
 
-export default function TerminalGrid({ group, sessions, onAddGroup, onAddTerminal, onClose, onExit }) {
+export default function TerminalArea({ group, sessions, onAddGroup, onAddTerminal, onClose, onExit }) {
   const panes = group ? sessions.filter((s) => s.groupId === group.id) : [];
   if (!group) return <Empty title="Create a group to start." action="New group" onClick={onAddGroup} />;
   if (!panes.length) return <Empty title="This group has no terminals." action="New terminal" onClick={onAddTerminal} />;
-  return (
-    <div className="grid min-h-0 flex-1 auto-rows-[minmax(16rem,1fr)] grid-cols-[repeat(auto-fit,minmax(min(100%,36rem),1fr))] gap-2 overflow-auto p-2">
-      {panes.map((session) => (
-        <TerminalPane key={session.id} session={session} onClose={onClose} onExit={onExit} />
-      ))}
-    </div>
-  );
+  // Keyed by group: switching groups builds a new dock (terminals reattach, as before phase 2).
+  return <TerminalDock key={group.id} group={group} sessions={sessions} onClose={onClose} onExit={onExit} />;
 }

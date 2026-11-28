@@ -1,17 +1,19 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { SquareTerminal, X } from 'lucide-react';
 import '@xterm/xterm/css/xterm.css';
-import { Button } from '@/components/ui/button';
 import { TERMINAL_FONT, loadTerminalFont, terminalTheme } from '@/lib/terminal-theme';
 
 const FONT_SIZE = 13;
 
-export default function TerminalPane({ session, onClose, onExit }) {
+// One terminal connected to one tmux session. The window chrome (title, close, drag) is the dock's tab.
+// The effect depends only on the session id: renaming or moving the window never reconnects.
+export default function TerminalPane({ session, panelApi, onExit }) {
   const screenRef = useRef(null);
   const onExitRef = useRef(onExit);
   onExitRef.current = onExit;
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
 
   useEffect(() => {
     const screen = screenRef.current;
@@ -19,8 +21,8 @@ export default function TerminalPane({ session, onClose, onExit }) {
     let term;
     let ws;
     let ro;
-    let resizeOff;
-    let webgl;
+    let webgl = null;
+    const subs = [];
 
     (async () => {
       const [{ Terminal }, { FitAddon }, { WebLinksAddon }, { WebglAddon }] = await Promise.all([
@@ -48,23 +50,50 @@ export default function TerminalPane({ session, onClose, onExit }) {
       term.loadAddon(fit);
       term.loadAddon(new WebLinksAddon());
       term.open(screen);
-      // WebGL joins box-drawing characters. Browsers cap live contexts (16 in Chrome) and drop the
-      // oldest; on loss the terminal falls back to the DOM renderer and keeps its content.
-      try {
-        webgl = new WebglAddon();
-        webgl.onContextLoss(() => { webgl?.dispose(); webgl = null; });
-        term.loadAddon(webgl);
-      } catch (_) {
+
+      // A hidden tab is detached from the page and measures as zero, so only fit when it has a size.
+      const fitSafe = () => {
+        if (!gone && screen.isConnected && screen.clientWidth && screen.clientHeight) fit.fit();
+      };
+
+      // WebGL joins box-drawing characters, but Chrome keeps only 16 live contexts and drops the
+      // oldest. So WebGL is on only while the window is visible; otherwise, and on context loss,
+      // the DOM renderer draws.
+      const glOn = () => {
+        if (webgl || gone) return;
+        try {
+          const addon = new WebglAddon();
+          addon.onContextLoss(() => { if (webgl === addon) glOff(); });
+          term.loadAddon(addon);
+          webgl = addon;
+        } catch (_) {
+          webgl = null;
+        }
+      };
+      const glOff = () => {
+        const addon = webgl;
         webgl = null;
+        addon?.dispose();
+      };
+      if (!panelApi || panelApi.isVisible) glOn();
+      if (panelApi) {
+        subs.push(panelApi.onDidVisibilityChange(({ isVisible }) => {
+          if (isVisible) { glOn(); requestAnimationFrame(fitSafe); } else glOff();
+        }));
+        // Selecting a window (tab click, drop, keyboard later) sends typing to its terminal.
+        subs.push(panelApi.onDidActiveChange(({ isActive }) => {
+          if (isActive) requestAnimationFrame(() => { if (!gone) term.focus(); });
+        }));
       }
-      fit.fit();
+
+      fitSafe();
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      ws = new WebSocket(`${proto}//${location.host}/ws?id=${session.id}`);
+      ws = new WebSocket(`${proto}//${location.host}/ws?id=${sessionRef.current.id}`);
       ws.binaryType = 'arraybuffer';
       const sendSize = () => {
         if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'resize', cols: term.cols, rows: term.rows }));
       };
-      ws.addEventListener('open', () => { fit.fit(); sendSize(); });
+      ws.addEventListener('open', () => { fitSafe(); sendSize(); });
       let exited = false;
       ws.addEventListener('message', (ev) => {
         if (gone) return;
@@ -72,52 +101,33 @@ export default function TerminalPane({ session, onClose, onExit }) {
           const msg = JSON.parse(ev.data);
           if (msg.t === 'exit' && !exited) {
             exited = true;
-            onExitRef.current(session);
+            onExitRef.current(sessionRef.current);
           }
           return;
         }
         term.write(new Uint8Array(ev.data));
       });
-      term.onData((data) => {
+      subs.push(term.onData((data) => {
         if (ws.readyState === 1) ws.send(new TextEncoder().encode(data));
-      });
-      resizeOff = term.onResize(sendSize);
-      ro = new ResizeObserver(() => {
-        if (screen.clientWidth && screen.clientHeight) fit.fit();
-      });
+      }));
+      subs.push(term.onResize(sendSize));
+      ro = new ResizeObserver(fitSafe);
       ro.observe(screen);
     })();
 
     return () => {
       gone = true;
-      resizeOff?.dispose();
+      subs.forEach((s) => s.dispose());
       ro?.disconnect();
       ws?.close();
       webgl?.dispose();
       term?.dispose();
     };
-  }, [session.id, session.name]);
+  }, [session.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border bg-card shadow-window">
-      <header className="flex h-8 shrink-0 items-center gap-2 border-b bg-card pl-2.5 pr-1 text-xs">
-        <SquareTerminal className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="truncate font-medium text-foreground/90">{session.name}</span>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="ml-auto size-6 text-muted-foreground hover:text-foreground"
-          aria-label={`Close ${session.name}`}
-          title="Close"
-          onClick={() => onClose(session)}
-        >
-          <X className="size-3.5" />
-        </Button>
-      </header>
-      <div className="min-h-0 flex-1 bg-term px-2 pt-1.5 pb-1">
-        <div className="h-full w-full" ref={screenRef} />
-      </div>
-    </section>
+    <div className="h-full w-full bg-term px-2 pt-1.5 pb-1">
+      <div className="h-full w-full" ref={screenRef} />
+    </div>
   );
 }
