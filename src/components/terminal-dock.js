@@ -178,6 +178,8 @@ export default function TerminalDock({ group, sessions, onClose, onExit, onRenam
           components={components}
           defaultTabComponent={Tab}
           rightHeaderActionsComponent={GroupActions}
+          // No second bar on a floating window: the tab docks, the empty header moves it.
+          floatingGroupDragHandle="tabbar"
           singleTabMode="default"
           onReady={({ api }) => {
             apiRef.current = api;
