@@ -19,10 +19,10 @@ function Empty({ title, action, onClick }) {
   );
 }
 
-export default function TerminalArea({ group, sessions, onAddGroup, onAddTerminal, onClose, onExit, onRename, onLayout }) {
+export default function TerminalArea({ group, sessions, onAddGroup, onAddTerminal, onClose, onExit, onRename, onLayout, options }) {
   const panes = group ? sessions.filter((s) => s.groupId === group.id) : [];
   if (!group) return <Empty title="Create a group to start." action="New group" onClick={onAddGroup} />;
   if (!panes.length) return <Empty title="This group has no terminals." action="New terminal" onClick={onAddTerminal} />;
   // Keyed by group: switching groups builds a new dock (terminals reattach, as before phase 2).
-  return <TerminalDock key={group.id} group={group} sessions={sessions} onClose={onClose} onExit={onExit} onRename={onRename} onLayout={onLayout} />;
+  return <TerminalDock key={group.id} group={group} sessions={sessions} onClose={onClose} onExit={onExit} onRename={onRename} onLayout={onLayout} options={options} />;
 }

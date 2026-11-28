@@ -6,11 +6,11 @@ import { Button } from '@/components/ui/button';
 import '@xterm/xterm/css/xterm.css';
 import { TERMINAL_FONT, loadTerminalFont, terminalTheme } from '@/lib/terminal-theme';
 
-const FONT_SIZE = 13;
+const DEFAULT_OPTIONS = { fontSize: 13, cursorStyle: 'block', cursorBlink: true };
 
 // One terminal connected to one tmux session. The window chrome (title, close, drag) is the dock's tab.
 // The effect depends only on the session id: renaming or moving the window never reconnects.
-export default function TerminalPane({ session, panelApi, onExit }) {
+export default function TerminalPane({ session, panelApi, onExit, options = DEFAULT_OPTIONS }) {
   const screenRef = useRef(null);
   const onExitRef = useRef(onExit);
   onExitRef.current = onExit;
@@ -19,6 +19,11 @@ export default function TerminalPane({ session, panelApi, onExit }) {
   // Another tab opened this session; the server gave it the terminal. "Take over" reconnects here.
   const [taken, setTaken] = useState(false);
   const connectRef = useRef(null);
+  // Terminal options from Settings: read when the terminal opens, and applied live after that.
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+  const termRef = useRef(null);
+  const fitRef = useRef(null);
 
   useEffect(() => {
     const screen = screenRef.current;
@@ -35,13 +40,15 @@ export default function TerminalPane({ session, panelApi, onExit }) {
         import('@xterm/addon-fit'),
         import('@xterm/addon-web-links'),
         import('@xterm/addon-webgl'),
-        loadTerminalFont(FONT_SIZE),
+        loadTerminalFont(optionsRef.current.fontSize),
       ]);
       if (gone || !screen) return;
+      const opts = optionsRef.current;
       term = new Terminal({
-        cursorBlink: true,
+        cursorBlink: opts.cursorBlink,
+        cursorStyle: opts.cursorStyle,
         fontFamily: TERMINAL_FONT,
-        fontSize: FONT_SIZE,
+        fontSize: opts.fontSize,
         lineHeight: 1.1,
         // OSC 8 links: the visible text can differ from the target, so show the URL on hover.
         linkHandler: {
@@ -55,11 +62,13 @@ export default function TerminalPane({ session, panelApi, onExit }) {
       term.loadAddon(fit);
       term.loadAddon(new WebLinksAddon());
       term.open(screen);
+      termRef.current = term;
 
       // A hidden tab is detached from the page and measures as zero, so only fit when it has a size.
       const fitSafe = () => {
         if (!gone && screen.isConnected && screen.clientWidth && screen.clientHeight) fit.fit();
       };
+      fitRef.current = fitSafe;
 
       // WebGL joins box-drawing characters, but Chrome keeps only 16 live contexts and drops the
       // oldest. So WebGL is on only while the window is visible; otherwise, and on context loss,
@@ -141,10 +150,27 @@ export default function TerminalPane({ session, panelApi, onExit }) {
       ro?.disconnect();
       ws?.close();
       connectRef.current = null;
+      termRef.current = null;
+      fitRef.current = null;
       webgl?.dispose();
       term?.dispose();
     };
   }, [session.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const term = termRef.current;
+    if (!term) return;
+    const { fontSize, cursorStyle, cursorBlink } = options;
+    if (term.options.cursorStyle !== cursorStyle) term.options.cursorStyle = cursorStyle;
+    if (term.options.cursorBlink !== cursorBlink) term.options.cursorBlink = cursorBlink;
+    if (term.options.fontSize !== fontSize) {
+      loadTerminalFont(fontSize).then(() => {
+        if (termRef.current !== term) return;
+        term.options.fontSize = fontSize;
+        fitRef.current?.();
+      });
+    }
+  }, [options.fontSize, options.cursorStyle, options.cursorBlink]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="relative h-full w-full bg-term px-2 pt-1.5 pb-1">

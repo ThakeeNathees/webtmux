@@ -37,13 +37,13 @@ export function terminalTheme(el = document.documentElement) {
 export const TERMINAL_FONT = '"JetBrains Mono", ui-monospace, monospace';
 
 // WebGL draws its glyph atlas from the font active at open, so wait for both weights first.
-let fontsReady;
+const fontsReady = new Map();
 export function loadTerminalFont(size) {
-  fontsReady ||= Promise.all([
+  if (!fontsReady.has(size)) fontsReady.set(size, Promise.all([
     document.fonts.load(`400 ${size}px "JetBrains Mono"`),
     document.fonts.load(`700 ${size}px "JetBrains Mono"`),
   ]).then((sets) => {
     if (sets.some((faces) => !faces.length)) console.warn('web-tmux: JetBrains Mono did not load; using fallback font');
-  }).catch(() => {});
-  return fontsReady;
+  }).catch(() => {}));
+  return fontsReady.get(size);
 }

@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const settings = require('./settings');
 
 const MAX_BUFFER = 256 * 1024;
 const MAX_SESSIONS = 24;
@@ -290,22 +291,31 @@ function isDir(dir) {
   try { return fs.statSync(dir).isDirectory(); } catch (_) { return false; }
 }
 
-// Start directory order: the group's directory, then home. (Settings default joins in phase 5.)
+// Start directory order: the group's directory, then the Settings default, then home.
+// A missing directory falls through to the next one, and the notice says so.
 function startDir(group) {
-  if (group && group.dir) {
-    const dir = expandDir(group.dir);
-    if (isDir(dir)) return { dir, notice: '' };
-    return { dir: os.homedir(), notice: `${group.dir} is missing, started in ~` };
+  const missing = [];
+  for (const candidate of [group && group.dir, settings.getSettings().startDir]) {
+    if (!candidate) continue;
+    const dir = expandDir(candidate);
+    if (isDir(dir)) return { dir, notice: missing.length ? `${missing.join(', ')} missing, started in ${candidate}` : '' };
+    missing.push(candidate);
   }
-  return { dir: os.homedir(), notice: '' };
+  return { dir: os.homedir(), notice: missing.length ? `${missing.join(', ')} missing, started in ~` : '' };
 }
 
 function spawnSession(groupId, name) {
   const id = crypto.randomBytes(8).toString('hex');
-  const shell = process.env.SHELL || '/bin/bash';
+  const opts = settings.getSettings();
+  const shell = opts.shell || process.env.SHELL || '/bin/bash';
   const { dir, notice } = startDir(rt.groups.get(groupId));
-  runTmux(['new-session', '-d', '-s', id, '-c', dir, shell]);
-  try { runTmux(['set-option', '-t', id, 'history-limit', '2000']); } catch (_) { /* default is enough */ }
+  // tmux reads history-limit when a pane is created, so it is set globally in the same call that
+  // creates the session (start-server keeps the server up for the whole command sequence).
+  runTmux([
+    'start-server', ';',
+    'set-option', '-g', 'history-limit', String(opts.scrollback), ';',
+    'new-session', '-d', '-s', id, '-c', dir, shell,
+  ]);
   hideStatus(id);
   // Without this, xterm.js turns the wheel into Up/Down keys and the shell walks its history.
   try { runTmux(['set-option', '-t', id, 'mouse', 'on']); } catch (_) { /* wheel stays as arrow keys */ }
@@ -578,6 +588,7 @@ function boot(port) {
   rt.socketPath = paths.socket;
   rt.statePath = paths.state;
   rt.booted = true;
+  settings.loadSettings();
   load();
   const timer = setInterval(poll, 2000);
   timer.unref();

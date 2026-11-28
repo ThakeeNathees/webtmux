@@ -1,6 +1,6 @@
 # UI redesign plan
 
-**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1–4 done and committed on 2026-11-29. Next: phase 5. Progress is the checklist under the table in section 7.
+**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1–5 done and committed on 2026-11-29. Next: phase 6. Progress is the checklist under the table in section 7.
 
 **Working agreement:** at the end of a phase the agent ticks its box in section 7, updates this status line, writes notes for the next phase in section 10, and commits the phase. Since 2026-11-29 the owner has asked the agent to commit each finished phase and carry on to the next, stopping only for real decisions. A new session starts by reading this file, sections 7 and 10 first.
 
@@ -323,7 +323,7 @@ The first-run screen's hook install is added in phase 10. The GitHub sidebar ent
 - [x] Phase 2: Dockview windows (notes in section 10)
 - [x] Phase 3: Durable storage and APIs (notes in section 10)
 - [x] Phase 4: Rename, modals, layout restore (notes in section 10)
-- [ ] Phase 5: Settings store
+- [x] Phase 5: Settings store (notes in section 10)
 - [ ] Phase 6: Settings page and themes
 - [ ] Phase 6a: Memory and CPU readings
 - [ ] Phase 6b: Memory indicator UI
@@ -578,3 +578,40 @@ Done in phase 1 (see below).
 - Contents now: default start directory, then font size, cursor style, scrollback and shell. Later phases add the theme (6), memory threshold (6a), leader and bindings (7), and hook choices (9). Validate each key, keep unknown keys out, and write atomically.
 - Start directory order becomes: group directory, then the Settings default, then `~` (`startDir()` in `termux.js`).
 - Terminal options apply to new terminals. Scrollback maps to tmux `history-limit`, and shell to the command `new-session` runs. Font size and cursor style are client-side xterm options, so expose them in `/api/state` or `/api/settings` for the terminal pane to read.
+
+### Phase 5 results (2026-11-29)
+
+**Built** (`src/lib/settings.js`)
+- **File:** `~/.config/web-tmux/settings.json`, or `$XDG_CONFIG_HOME/web-tmux/`, or `$WEB_TMUX_CONFIG_DIR` (which tests use). Mode 0600, written atomically.
+- **Contents:** only values that differ from the defaults are written, so changed defaults reach existing installs.
+- **Keys and defaults:**
+  - `theme` (`dark` or `light`), `startDir` (null), `shell` (null, meaning `$SHELL`)
+  - `fontSize` (13, range 8–32), `cursorStyle` (`block`, `bar` or `underline`), `cursorBlink` (true)
+  - `scrollback` (2000, range 100–100000)
+- **Validation:** paths must be absolute, or start with `~/` for `startDir`. They must exist, and the shell must be executable.
+- **Updates:** unknown keys give 400. An update is all or nothing, and `null` resets a key to its default.
+- **Unreadable file:** it is moved aside to `settings.json.bad-<time>`, and the defaults apply.
+- **API:** `GET /api/settings` returns `{settings, defaults}`. `PATCH /api/settings` takes a partial object and returns the same shape, or 400 `{error, key}`. `/api/state` also carries `settings` for the client.
+- **Applied to new terminals:**
+  - Start directory order: group directory, then `settings.startDir`, then `~`. Each missing one is named in the notice.
+  - Shell: `settings.shell`, else `$SHELL`.
+  - Scrollback becomes tmux `history-limit`.
+- **Applied in the browser:** font size, cursor style and blink are applied when a terminal opens, and live to open terminals; a new font size waits for the font to load, then refits.
+
+**Bug fixed:** tmux reads `history-limit` only when a pane is created. The old code set it on the session after `new-session`, so it never applied. Now one tmux call does `start-server ; set-option -g history-limit N ; new-session …`.
+
+**Checked:**
+- `pnpm test` adds a settings run (port 8795) covering:
+  - defaults, and 11 invalid updates, with no partial update
+  - a saved file, and new terminals getting the Settings start directory, scrollback 5000 and shell
+  - the group directory winning over the Settings default, and a missing group directory falling back with a notice
+  - `null` resetting a key, persistence across a restart, and an unreadable file being moved aside
+- In the browser, changing `fontSize` to 20 through the API resized an open terminal live.
+- `pnpm build` passes, and nothing was written to `~/.config`.
+
+### Notes for phase 6
+- **Settings page:** open it from a sidebar "Settings" entry at the bottom, as a full page in the main area, not a modal. Sections are Appearance (theme), Terminal (start directory, font size, cursor style and blink, scrollback, shell), and the later sections as they arrive. Save each field on change with `PATCH /api/settings`, and show the server's `error` next to the field named by `key`.
+- **Light theme:** add a `[data-theme="light"]` token set in `globals.css` that covers every token, including `--term-*`. Set `data-theme` on `<html>` from `settings.theme`.
+  - Read the terminal theme again when the theme changes (`terminalTheme()` and `term.options.theme`).
+  - The Dockview mapping already uses tokens; `.dockview-theme-abyss-spaced` sets `color-scheme: dark` itself, and `.wt-dock` overrides it with `inherit`.
+  - Avoid a flash of the wrong theme on load. The layout is server-rendered with `data-theme="dark"`, so either render the setting on the server or accept a quick switch.

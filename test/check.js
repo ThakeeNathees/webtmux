@@ -46,6 +46,8 @@ assert.equal(session.chunks.at(-1).toString(), 'xyz');
 const os = require('os');
 const path = require('path');
 process.env.WEB_TMUX_STATE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'web-tmux-test-'));
+// Same for settings: never the owner's ~/.config.
+process.env.WEB_TMUX_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'web-tmux-config-'));
 
 function tmux(socket, args) {
   return spawnSync('tmux', ['-S', socket, ...args], { encoding: 'utf8', timeout: 3000 });
@@ -384,14 +386,104 @@ async function mainCheck() {
   }
 }
 
+// Phase 5: settings persist, are validated, and apply to new terminals.
+async function settingsCheck() {
+  const serverPort = 8795;
+  wipe(serverPort);
+  const paths = runtimePaths(serverPort);
+  const settingsFile = path.join(process.env.WEB_TMUX_CONFIG_DIR, 'settings.json');
+  fs.rmSync(settingsFile, { force: true });
+  const startDir = fs.mkdtempSync(path.join(os.tmpdir(), 'web-tmux-start-'));
+  const groupDir = fs.mkdtempSync(path.join(os.tmpdir(), 'web-tmux-gdir-'));
+  let child = boot(serverPort);
+  try {
+    await waitReady(child);
+    const c = await client(serverPort);
+    const first = (await c.call('GET', '/api/settings')).body;
+    assert.equal(first.settings.fontSize, 13);
+    assert.equal(first.settings.scrollback, 2000);
+    assert.equal(first.settings.startDir, null);
+    assert.ok((await c.call('GET', '/api/state')).body.settings, 'state carries settings for the client');
+
+    // Validation: bad values and unknown keys are refused, and nothing is half-applied.
+    for (const bad of [{ fontSize: 99 }, { fontSize: '14' }, { cursorStyle: 'beam' }, { scrollback: 5 },
+      { startDir: 'relative' }, { startDir: '/no/such/web-tmux' }, { shell: '/no/such/shell' }, { shell: 'bash' },
+      { theme: 'neon' }, { cursorBlink: 'yes' }, { nope: 1 }]) {
+      const r = await c.call('PATCH', '/api/settings', bad);
+      assert.equal(r.status, 400, `accepted ${JSON.stringify(bad)}`);
+    }
+    assert.equal((await c.call('PATCH', '/api/settings', { fontSize: 15, cursorStyle: 'beam' })).status, 400);
+    assert.equal((await c.call('GET', '/api/settings')).body.settings.fontSize, 13, 'no partial update');
+
+    const shell = fs.existsSync('/bin/sh') ? '/bin/sh' : '/usr/bin/sh';
+    const saved = await c.call('PATCH', '/api/settings', {
+      fontSize: 15, cursorStyle: 'bar', cursorBlink: false, scrollback: 5000, startDir, shell, theme: 'light',
+    });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.body.settings.fontSize, 15);
+    assert.ok(fs.existsSync(settingsFile), 'settings written');
+    assert.equal(JSON.parse(fs.readFileSync(settingsFile, 'utf8')).fontSize, 15);
+
+    // New terminals: Settings start directory, scrollback and shell.
+    const g = (await c.call('POST', '/api/groups', { name: 'settings' })).body;
+    const fmt = '#{pane_current_path}\t#{history_limit}\t#{pane_current_command}';
+    const [cwd, limit, cmd] = tmux(paths.socket, ['display', '-p', '-t', g.session.id, fmt]).stdout.trim().split('\t');
+    assert.equal(fs.realpathSync(cwd), fs.realpathSync(startDir));
+    assert.equal(limit, '5000');
+    assert.equal(cmd, path.basename(shell));
+    // The group's own directory wins over the Settings default.
+    assert.equal((await c.call('PATCH', `/api/groups/${g.id}`, { dir: groupDir })).status, 200);
+    const inGroup = (await c.call('POST', '/api/sessions', { groupId: g.id })).body;
+    const cwd2 = tmux(paths.socket, ['display', '-p', '-t', inGroup.id, '#{pane_current_path}']).stdout.trim();
+    assert.equal(fs.realpathSync(cwd2), fs.realpathSync(groupDir));
+    // A missing group directory falls back to the Settings default and says so.
+    fs.rmdirSync(groupDir);
+    const fellBack = (await c.call('POST', '/api/sessions', { groupId: g.id })).body;
+    assert.match(fellBack.notice, /missing, started in/);
+    const cwd3 = tmux(paths.socket, ['display', '-p', '-t', fellBack.id, '#{pane_current_path}']).stdout.trim();
+    assert.equal(fs.realpathSync(cwd3), fs.realpathSync(startDir));
+
+    // null resets one key to its default.
+    assert.equal((await c.call('PATCH', '/api/settings', { cursorBlink: null })).body.settings.cursorBlink, true);
+
+    // Restart: settings persist.
+    await stop(child);
+    child = boot(serverPort);
+    await waitReady(child);
+    const c2 = await client(serverPort);
+    const after = (await c2.call('GET', '/api/settings')).body.settings;
+    assert.deepEqual(
+      { fontSize: after.fontSize, cursorStyle: after.cursorStyle, scrollback: after.scrollback, startDir: after.startDir, shell: after.shell, theme: after.theme },
+      { fontSize: 15, cursorStyle: 'bar', scrollback: 5000, startDir, shell, theme: 'light' },
+    );
+    await stop(child);
+
+    // An unreadable settings file is moved aside and defaults apply.
+    fs.writeFileSync(settingsFile, '{broken');
+    child = boot(serverPort);
+    await waitReady(child);
+    const c3 = await client(serverPort);
+    assert.equal((await c3.call('GET', '/api/settings')).body.settings.fontSize, 13);
+    assert.ok(fs.readdirSync(process.env.WEB_TMUX_CONFIG_DIR).some((n) => n.startsWith('settings.json.bad-')));
+  } finally {
+    await stop(child);
+    wipe(serverPort);
+    fs.rmSync(startDir, { recursive: true, force: true });
+    fs.rmSync(groupDir, { recursive: true, force: true });
+    fs.rmSync(settingsFile, { force: true });
+  }
+}
+
 (async () => {
   try {
+    await settingsCheck();
     await migrationCheck();
     await corruptStateCheck();
     await mainCheck();
     console.log('ok');
   } finally {
     fs.rmSync(process.env.WEB_TMUX_STATE_DIR, { recursive: true, force: true });
+    fs.rmSync(process.env.WEB_TMUX_CONFIG_DIR, { recursive: true, force: true });
   }
 })().catch((err) => {
   console.error(err);

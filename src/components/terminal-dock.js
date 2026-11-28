@@ -30,7 +30,7 @@ function TerminalPanel({ api, params }) {
   const ctx = useContext(DockContext);
   const session = ctx.sessions.get(params.sessionId);
   if (!session) return null;
-  return <TerminalPane session={session} panelApi={api} onExit={ctx.onExit} />;
+  return <TerminalPane session={session} panelApi={api} onExit={ctx.onExit} options={ctx.options} />;
 }
 
 function IconButton({ label, onClick, children, className }) {
@@ -146,10 +146,10 @@ function sync(api, panes) {
 
 const components = { terminal: TerminalPanel };
 
-export default function TerminalDock({ group, sessions, onClose, onExit, onRename, onLayout }) {
+export default function TerminalDock({ group, sessions, onClose, onExit, onRename, onLayout, options }) {
   const apiRef = useRef(null);
   const panes = sessions.filter((s) => s.groupId === group.id);
-  const ctx = { sessions: new Map(panes.map((s) => [s.id, s])), onClose, onExit, onRename };
+  const ctx = { sessions: new Map(panes.map((s) => [s.id, s])), onClose, onExit, onRename, options };
   const onLayoutRef = useRef(onLayout);
   onLayoutRef.current = onLayout;
   const key = panes.map((s) => `${s.id}:${titleOf(s)}`).join(',');

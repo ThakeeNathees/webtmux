@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Plus } from 'lucide-react';
 import AppSidebar from './app-sidebar';
 import TerminalArea from './terminal-area';
@@ -94,6 +94,12 @@ export default function TerminalApp() {
   }, []);
 
   const group = state.groups.find((g) => g.id === current) || null;
+  const prefs = state.settings;
+  // Same object between polls unless a value changed, so terminals don't re-apply options needlessly.
+  const terminalOptions = useMemo(
+    () => (prefs ? { fontSize: prefs.fontSize, cursorStyle: prefs.cursorStyle, cursorBlink: prefs.cursorBlink } : undefined),
+    [prefs?.fontSize, prefs?.cursorStyle, prefs?.cursorBlink], // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
   const addGroup = run(async () => {
     const created = await api('/api/groups', send('POST', {}));
@@ -235,6 +241,7 @@ export default function TerminalApp() {
           onClose={requestClose}
           onRename={renameSession}
           onLayout={saveLayout}
+          options={terminalOptions}
           onExit={(session) => {
             setState((s) => ({ ...s, sessions: s.sessions.filter((x) => x.id !== session.id) }));
           }}
