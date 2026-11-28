@@ -1,0 +1,154 @@
+/* Layout lives here: left rail of groups, right side is the terminal grid. */
+:root {
+  --bg: #12151a;
+  --rail: #0c0e12;
+  --ink: #d7dbe2;
+  --muted: #8b93a1;
+  --line: #2c3340;
+  --select: #1c2836;
+  --mark: #8aa4c2;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  height: 100vh;
+  display: grid;
+  grid-template-columns: 15rem 1fr;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.4 "Segoe UI", system-ui, sans-serif;
+}
+
+#rail {
+  background: var(--rail);
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0.75rem;
+  gap: 0.75rem;
+}
+
+#add-group, #add-term {
+  display: flex;
+  gap: 0.4rem;
+}
+
+input, button {
+  font: inherit;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+}
+
+input {
+  min-width: 0;
+  flex: 1;
+  padding: 0.35rem 0.5rem;
+}
+
+button { padding: 0.35rem 0.6rem; cursor: pointer; }
+button:hover { border-color: var(--mark); }
+
+:focus-visible { outline: 2px solid var(--mark); outline-offset: 2px; }
+
+#groups {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  overflow: auto;
+}
+
+.group {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.group button.pick {
+  flex: 1;
+  text-align: left;
+  border-color: transparent;
+  background: transparent;
+}
+
+.group[aria-current="true"] button.pick {
+  background: var(--select);
+  box-shadow: inset 2px 0 var(--mark);
+}
+
+.group button.x {
+  border: 0;
+  color: var(--muted);
+  padding: 0.2rem 0.4rem;
+}
+
+main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+#bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.6rem 0.8rem;
+  border-bottom: 1px solid var(--line);
+}
+
+h1 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+#grid {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 40rem), 1fr));
+  grid-auto-rows: minmax(18rem, 1fr);
+  align-content: stretch;
+}
+
+#grid p.empty {
+  margin: 0.5rem;
+  color: var(--muted);
+}
+
+.pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 16rem;
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: #0e1014;
+}
+
+.pane header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.25rem 0.5rem;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+
+.pane .screen {
+  flex: 1;
+  min-height: 0;
+  padding: 0.25rem;
+}
+
+.xterm { height: 100%; }
