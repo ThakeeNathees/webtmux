@@ -5,6 +5,7 @@ import { Check, Minus, Moon, Plus, RotateCcw, Sun } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
+import ShortcutEditor from './shortcut-editor';
 
 function Section({ title, description, children }) {
   return (
@@ -272,6 +273,10 @@ export default function SettingsPage({ settings, defaults, onChange }) {
               className="w-28 tabular-nums"
             />
           </Row>
+        </Section>
+
+        <Section title="Shortcuts" description="Vim-style keys: the leader, then one key. Click a key to change it.">
+          <ShortcutEditor settings={settings} save={save} errors={errors} />
         </Section>
       </div>
     </div>

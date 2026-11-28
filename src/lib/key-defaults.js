@@ -76,3 +76,30 @@ function checkBindings(value) {
 module.exports = {
   DEFAULT_LEADER, DEFAULT_BINDINGS, ACTION_LABELS, FOCUS_ACTIONS, ACTIONS, parseLeader, checkBindings,
 };
+
+const CODE_LABELS = {
+  Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backslash: '\\', BracketLeft: '[',
+  BracketRight: ']', Backquote: '`', Minus: '-', Equal: '=', Space: 'Space',
+};
+
+// "Ctrl+Semicolon" → "Ctrl+;" for display.
+function leaderLabel(text) {
+  const parts = String(text || DEFAULT_LEADER).split('+');
+  const code = parts.pop();
+  const key = CODE_LABELS[code] || code.replace(/^Key/, '').replace(/^Digit/, '');
+  return [...parts, key].join('+');
+}
+
+// A recorded KeyboardEvent → "Ctrl+Shift+KeyB", or null if it can't be a leader.
+function leaderFromEvent(e) {
+  const mods = [];
+  if (e.ctrlKey) mods.push('Ctrl');
+  if (e.altKey) mods.push('Alt');
+  if (e.shiftKey) mods.push('Shift');
+  if (e.metaKey) mods.push('Meta');
+  const text = [...mods, e.code].join('+');
+  return parseLeader(text) ? text : null;
+}
+
+module.exports.leaderLabel = leaderLabel;
+module.exports.leaderFromEvent = leaderFromEvent;

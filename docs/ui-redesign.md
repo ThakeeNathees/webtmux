@@ -1,6 +1,6 @@
 # UI redesign plan
 
-**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1–7 done and committed on 2026-11-29. Next: phase 8. Progress is the checklist under the table in section 7.
+**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1–8 done and committed on 2026-11-29. Next: phase 9. Progress is the checklist under the table in section 7.
 
 **Working agreement:** at the end of a phase the agent ticks its box in section 7, updates this status line, writes notes for the next phase in section 10, and commits the phase. Since 2026-11-29 the owner has asked the agent to commit each finished phase and carry on to the next, stopping only for real decisions. A new session starts by reading this file, sections 7 and 10 first.
 
@@ -328,7 +328,7 @@ The first-run screen's hook install is added in phase 10. The GitHub sidebar ent
 - [x] Phase 6a: Memory and CPU readings (notes in section 10)
 - [x] Phase 6b: Memory indicator UI (notes in section 10)
 - [x] Phase 7: Leader key and bindings (notes in section 10)
-- [ ] Phase 8: Palette, badge, shortcut editor, first run
+- [x] Phase 8: Palette, badge, shortcut editor, first run (notes in section 10)
 - [ ] Phase 9: Agent hooks and status
 - [ ] Phase 10: Status indicators UI
 - [ ] Phase 11: GitHub integration
@@ -760,3 +760,39 @@ Done in phase 1 (see below).
 - **Shortcut editor** in Settings: change the leader by recording a combination (convert `KeyboardEvent` to `Ctrl+Semicolon` format), and one row per action, each recording one key. Warn on duplicates before saving; the server refuses them too. Offer reset per action and reset all, plus the focus-repeat switch.
   - While recording, the leader listener must not react. Check `e.target.closest('[data-key-recorder]')`, or pause it through a ref.
 - **First-run screen:** when there are no groups, a "Create your first group" panel. Hook install joins it in phase 10.
+
+### Phase 8 results (2026-11-29)
+
+**Built**
+- **Command palette** (`src/components/command-palette.js`, shadcn `command`/cmdk):
+  - It opens with the leader then `:`.
+  - Groups: select one to switch to it.
+  - Windows: listed as `group › title`; picking one switches groups and activates that window once its dock is ready (`pendingFocus`).
+  - Actions: new group, new terminal, split right or below, maximize, close, switch theme, Settings, toggle sidebar. Each shows its leader shortcut and has search keywords (for example "split").
+  - Ctrl+J and Ctrl+K move through the list (cmdk's vim bindings).
+- **Waiting badge:** a bottom-right pill (`Ctrl+; …`, or "h j k l to keep moving" in repeat). It sets `pointer-events-none` and never takes focus.
+- **Shortcut editor** (`src/components/shortcut-editor.js`, Settings → Shortcuts):
+  - Record a new leader; it must include Ctrl, Alt or Meta, otherwise a warning explains why.
+  - The focus-repeat switch.
+  - A chip per action: click it, then press a key. Esc cancels.
+  - Duplicates are refused before saving, naming the action that has the key.
+  - Reset per action, and "Reset all".
+  - Chips carry `data-key-recorder`, and the leader listener ignores keys aimed at them.
+- **`leaderLabel()` and `leaderFromEvent()`** in `key-defaults.js`.
+- **First-run screen** when there are no groups: name and optional start directory, plus a short leader-key hint. Server errors show in the form.
+- shadcn `command` asked to overwrite `dialog` and hung on the prompt; `--overwrite` was used, and the `cn` import fixed again.
+
+**Checked** on the copy:
+- the first-run form created `api-refactor` with its terminal in `/tmp`
+- the badge appeared after the leader
+- the palette opened with the leader then `:`. The test dispatched the real `:` key, because the automation's Shift+`;` doesn't produce `:`.
+- "split" found both split actions, and Ctrl+J then Enter added a terminal below
+- rebinding focus right to `n` was saved; recording `j` for focus left showed "already used by Focus window below" and saved nothing
+- recording Alt+A saved `Alt+KeyA` (shown as `Alt+A`), and resetting returned to the defaults
+- `pnpm test` and `pnpm build` pass
+
+### Notes for phase 9 (agent hooks)
+- **Risk:** this phase writes to the owner's real `~/.claude/settings.json` and Cursor's hooks file. Develop and test only against temp HOME or config directories (`WEB_TMUX_CLAUDE_SETTINGS`, `WEB_TMUX_CURSOR_HOOKS` overrides). Never install into the real files from tests or during development; the owner does that from the UI in phase 10.
+- Follow section 5: a web-tmux-owned script in `~/.local/share/web-tmux/` that always exits 0, prints nothing, exits at once unless the pane belongs to web-tmux's socket, and times out quickly. Settings entries guard with `[ -x … ]`. Touch only web-tmux entries, keep a backup, refuse files that can't be parsed, and offer a preview before installing.
+- Auto-update at start only rewrites files that already contain web-tmux entries.
+- Status comes from `@wt_state` set per pane; the server reads it in the 2 s poll (`list-panes -F '#{@wt_state}'`).

@@ -1,8 +1,61 @@
 'use client';
 
-import { Plus, SquareTerminal } from 'lucide-react';
+import { useState } from 'react';
+import { Keyboard, Plus, SquareTerminal } from 'lucide-react';
 import TerminalDock from './terminal-dock';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+
+// Shown when there are no groups yet. Hook install joins it in phase 10.
+function FirstRun({ onCreate, leader }) {
+  const [name, setName] = useState('');
+  const [dir, setDir] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try { await onCreate(name.trim(), dir.trim()); } catch (err) { setError(err.message); }
+    setBusy(false);
+  };
+  return (
+    <div className="flex h-full items-center justify-center overflow-auto p-6">
+      <form onSubmit={submit} className="w-full max-w-md rounded-xl border bg-card p-6 shadow-window">
+        <span className="mb-4 flex size-10 items-center justify-center rounded-lg bg-primary/15 text-primary">
+          <SquareTerminal className="size-5" />
+        </span>
+        <h2 className="text-base font-semibold tracking-tight">Create your first group</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          A group keeps the terminals for one task together, like a coding agent and a reviewer.
+        </p>
+        <div className="mt-5 grid gap-3">
+          <div className="grid gap-1.5">
+            <Label htmlFor="first-name" className="text-xs">Name</Label>
+            <Input id="first-name" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="api-refactor" maxLength={40} autoComplete="off" />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="first-dir" className="text-xs">Start directory <span className="text-muted-foreground">(optional)</span></Label>
+            <Input id="first-dir" value={dir} onChange={(e) => setDir(e.target.value)} placeholder="~/projects/app" className="font-mono text-xs" autoComplete="off" spellCheck={false} />
+          </div>
+          {error && <p className="text-xs text-destructive" role="alert">{error}</p>}
+          <Button type="submit" disabled={busy} className="mt-1 gap-1">
+            <Plus className="size-4" />
+            Create group
+          </Button>
+        </div>
+        <p className="mt-5 flex items-start gap-2 border-t pt-4 text-xs text-muted-foreground">
+          <Keyboard className="mt-px size-3.5 shrink-0" />
+          <span>
+            Press <kbd className="rounded border bg-muted px-1 font-mono">{leader}</kbd> then a key to work without the mouse:
+            {' '}<kbd className="font-mono">h j k l</kbd> move between windows, <kbd className="font-mono">:</kbd> opens the command palette.
+          </span>
+        </p>
+      </form>
+    </div>
+  );
+}
 
 function Empty({ title, action, onClick }) {
   return (
@@ -19,9 +72,9 @@ function Empty({ title, action, onClick }) {
   );
 }
 
-export default function TerminalArea({ group, sessions, onAddGroup, onAddTerminal, onClose, onExit, onRename, onLayout, options, onApi, placementRef }) {
+export default function TerminalArea({ group, sessions, onAddGroup, onAddTerminal, onClose, onExit, onRename, onLayout, options, onApi, placementRef, onCreateGroup, leaderLabel = 'Ctrl+;' }) {
   const panes = group ? sessions.filter((s) => s.groupId === group.id) : [];
-  if (!group) return <Empty title="Create a group to start." action="New group" onClick={onAddGroup} />;
+  if (!group) return onCreateGroup ? <FirstRun onCreate={onCreateGroup} leader={leaderLabel} /> : <Empty title="Create a group to start." action="New group" onClick={onAddGroup} />;
   if (!panes.length) return <Empty title="This group has no terminals." action="New terminal" onClick={onAddTerminal} />;
   // Keyed by group: switching groups builds a new dock (terminals reattach, as before phase 2).
   return <TerminalDock key={group.id} group={group} sessions={sessions} onClose={onClose} onExit={onExit} onRename={onRename} onLayout={onLayout} options={options} onApi={onApi} placementRef={placementRef} />;

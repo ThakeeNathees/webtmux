@@ -1,11 +1,13 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Plus } from 'lucide-react';
+import { Columns2, Loader2, Maximize2, Plus, Rows2, Settings as SettingsIcon, SunMoon, X as XIcon } from 'lucide-react';
 import AppSidebar from './app-sidebar';
 import TerminalArea from './terminal-area';
 import InlineEdit from './inline-edit';
 import SettingsPage from './settings-page';
+import CommandPalette from './command-palette';
+import keyDefaults from '@/lib/key-defaults';
 import { createLeader } from '@/lib/keys.mjs';
 import { focusDirection, moveDirection, toggleMaximize } from '@/lib/dock-nav';
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
@@ -73,6 +75,9 @@ export default function TerminalApp() {
   const placementRef = useRef(null); // where the next new terminal goes: 'right' | 'below' | 'within'
   const actionsRef = useRef({});
   const prefsRef = useRef(null);
+  const pendingFocus = useRef(null); // window to activate once its group's dock is ready
+  const [leaderState, setLeaderState] = useState('idle');
+  const [paletteOpen, setPaletteOpen] = useState(false);
   currentRef.current = current;
 
   async function load(prefer) {
@@ -144,7 +149,7 @@ export default function TerminalApp() {
       if (session) requestClose(session);
     },
     maximize: () => dockApi.current && toggleMaximize(dockApi.current),
-    palette: () => {}, // phase 8
+    palette: () => setPaletteOpen(true),
   };
 
   // One listener in the capture phase sees every key before the terminal does. It stops only the
@@ -162,9 +167,12 @@ export default function TerminalApp() {
       onState: (st) => {
         if (st === 'idle') delete document.documentElement.dataset.leader;
         else document.documentElement.dataset.leader = st;
+        setLeaderState(st);
       },
     });
     const onKey = (e) => {
+      // The shortcut editor records keys itself; the leader must not react meanwhile.
+      if (e.target && e.target.closest && e.target.closest('[data-key-recorder]')) return;
       if (leader.handle(e) === 'consume') {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -192,6 +200,40 @@ export default function TerminalApp() {
     await load(created.id);
     if (created.error) setNote(created.error);
   });
+
+  // First-run screen: a named group, optionally with a start directory. Errors go back to the form.
+  const createFirstGroup = async (name, dir) => {
+    const created = await api('/api/groups', send('POST', { name, dir: dir || undefined }));
+    await load(created.id);
+    if (created.error) setNote(created.error);
+  };
+
+  // Palette: switch to a window's group and activate it once that group's dock is ready.
+  const goToWindow = (session) => {
+    setEditing(null);
+    setView('terminals');
+    if (session.groupId === currentRef.current && dockApi.current?.getPanel(session.id)) {
+      dockApi.current.getPanel(session.id).api.setActive();
+      return;
+    }
+    pendingFocus.current = session.id;
+    setCurrent(session.groupId);
+  };
+
+  const shortcut = (action) => {
+    const key = { ...keyDefaults.DEFAULT_BINDINGS, ...(prefs?.bindings || {}) }[action];
+    return key ? `${keyDefaults.leaderLabel(prefs?.leader)}  ${key}` : undefined;
+  };
+  const paletteActions = [
+    { id: 'new-group', label: 'New group', icon: <Plus />, run: addGroup },
+    { id: 'new-tab', label: 'New terminal', keywords: ['tab', 'window', 'shell'], icon: <Plus />, shortcut: shortcut('newTerminal'), run: () => actionsRef.current.newTerminal(), hidden: !group },
+    { id: 'split-right', label: 'New terminal to the right', keywords: ['split', 'vertical'], icon: <Columns2 />, shortcut: shortcut('splitRight'), run: () => actionsRef.current.splitRight(), hidden: !group },
+    { id: 'split-below', label: 'New terminal below', keywords: ['split', 'horizontal'], icon: <Rows2 />, shortcut: shortcut('splitBelow'), run: () => actionsRef.current.splitBelow(), hidden: !group },
+    { id: 'maximize', label: 'Maximize or restore window', keywords: ['zoom', 'fullscreen'], icon: <Maximize2 />, shortcut: shortcut('maximize'), run: () => actionsRef.current.maximize(), hidden: !group },
+    { id: 'close', label: 'Close window', keywords: ['kill', 'quit'], icon: <XIcon />, shortcut: shortcut('close'), run: () => actionsRef.current.close(), hidden: !group },
+    { id: 'theme', label: prefs?.theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme', icon: <SunMoon />, run: () => changeSettings({ theme: prefs?.theme === 'light' ? 'dark' : 'light' }).catch((e) => setNote(e.message)) },
+    { id: 'settings', label: 'Settings', keywords: ['preferences', 'options', 'shortcuts', 'keys'], icon: <SettingsIcon />, run: openSettings },
+  ];
 
   const addTerminal = run(async () => {
     const made = await api('/api/sessions', send('POST', { groupId: currentRef.current, name: termName }));
@@ -345,7 +387,13 @@ export default function TerminalApp() {
           onRename={renameSession}
           onLayout={saveLayout}
           options={terminalOptions}
-          onApi={(api) => { dockApi.current = api; }}
+          onApi={(api) => {
+            dockApi.current = api;
+            const id = pendingFocus.current;
+            if (id) setTimeout(() => { pendingFocus.current = null; api.getPanel(id)?.api.setActive(); }, 0);
+          }}
+          onCreateGroup={createFirstGroup}
+          leaderLabel={keyDefaults.leaderLabel(prefs?.leader)}
           placementRef={placementRef}
           onExit={(session) => {
             setState((s) => ({ ...s, sessions: s.sessions.filter((x) => x.id !== session.id) }));
@@ -353,6 +401,24 @@ export default function TerminalApp() {
         />
         </div>
       </SidebarInset>
+
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        groups={state.groups}
+        sessions={state.sessions}
+        actions={paletteActions}
+        onGroup={(id) => { setEditing(null); setView('terminals'); setCurrent(id); }}
+        onWindow={goToWindow}
+      />
+
+      {/* Waiting for the key after the leader. Floats over the terminals without taking focus. */}
+      {leaderState !== 'idle' && (
+        <div className="pointer-events-none fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-full border bg-popover/95 px-3 py-1.5 font-mono text-xs text-popover-foreground shadow-lg backdrop-blur animate-in fade-in-0 zoom-in-95">
+          <span className="size-1.5 animate-pulse rounded-full bg-primary" />
+          {leaderState === 'leader' ? `${keyDefaults.leaderLabel(prefs?.leader)} …` : 'h j k l to keep moving'}
+        </div>
+      )}
 
       {/* Close a window that still runs something. */}
       <AlertDialog open={!!closing} onOpenChange={(open) => { if (!open) setClosing(null); }}>
