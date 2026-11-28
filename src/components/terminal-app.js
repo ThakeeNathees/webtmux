@@ -1,12 +1,13 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Columns2, Loader2, Maximize2, Plus, Rows2, Settings as SettingsIcon, SunMoon, X as XIcon } from 'lucide-react';
+import { Columns2, FolderGit2, Loader2, Maximize2, Plus, Rows2, Settings as SettingsIcon, SunMoon, X as XIcon } from 'lucide-react';
 import AppSidebar from './app-sidebar';
 import TerminalArea from './terminal-area';
 import InlineEdit from './inline-edit';
 import SettingsPage from './settings-page';
 import CommandPalette from './command-palette';
+import GitHubPage from './github-page';
 import keyDefaults from '@/lib/key-defaults';
 import { createLeader } from '@/lib/keys.mjs';
 import { focusDirection, moveDirection, toggleMaximize } from '@/lib/dock-nav';
@@ -67,7 +68,7 @@ export default function TerminalApp() {
   const [removing, setRemoving] = useState(null); // { group, sessions | null while checking }
   const [closing, setClosing] = useState(null); // { session, running }
   const [dirFor, setDirFor] = useState(null); // { group, value, error }
-  const [view, setView] = useState('terminals'); // 'terminals' | 'settings'
+  const [view, setView] = useState('terminals'); // 'terminals' | 'settings' | 'github'
   const [defaults, setDefaults] = useState(null);
   const currentRef = useRef(null);
   const loadGen = useRef(0);
@@ -214,11 +215,22 @@ export default function TerminalApp() {
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
 
-  const openSettings = run(async () => {
+  const openSettings = run(async (section) => {
     setEditing(null);
     setView('settings');
     if (!defaults) setDefaults((await api('/api/settings')).defaults);
+    // Jump to a section, e.g. the repositories list from the GitHub page.
+    if (typeof section === 'string') setTimeout(() => document.getElementById(section)?.scrollIntoView({ block: 'start' }), 50);
   });
+
+  const openGithub = () => { setEditing(null); setView('github'); };
+
+  // A group made from an issue (or the one it already has): show its terminals.
+  const openIssueGroup = async (g) => {
+    await load(g.id);
+    setView('terminals');
+    if (g.existing) setNote(`${g.name}: this issue already has a group`);
+  };
 
   // Saves settings; throws the server's message so the page can show it under the field.
   const changeSettings = async (patch) => {
@@ -264,6 +276,7 @@ export default function TerminalApp() {
     { id: 'maximize', label: 'Maximize or restore window', keywords: ['zoom', 'fullscreen'], icon: <Maximize2 />, shortcut: shortcut('maximize'), run: () => actionsRef.current.maximize(), hidden: !group },
     { id: 'close', label: 'Close window', keywords: ['kill', 'quit'], icon: <XIcon />, shortcut: shortcut('close'), run: () => actionsRef.current.close(), hidden: !group },
     { id: 'theme', label: prefs?.theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme', icon: <SunMoon />, run: () => changeSettings({ theme: prefs?.theme === 'light' ? 'dark' : 'light' }).catch((e) => setNote(e.message)) },
+    { id: 'github', label: 'GitHub issues', keywords: ['issues', 'repo', 'gh'], icon: <FolderGit2 />, run: openGithub },
     { id: 'settings', label: 'Settings', keywords: ['preferences', 'options', 'shortcuts', 'keys'], icon: <SettingsIcon />, run: openSettings },
   ];
 
@@ -345,6 +358,8 @@ export default function TerminalApp() {
         onEdit={setEditing}
         onSelect={(id) => { setEditing(null); setView('terminals'); setCurrent(id); }}
         settingsOpen={view === 'settings'}
+        githubOpen={view === 'github'}
+        onOpenGithub={openGithub}
         usage={state.usage}
         memoryThreshold={prefs?.memoryThreshold}
         onOpenSettings={openSettings}
@@ -355,6 +370,23 @@ export default function TerminalApp() {
         onReorder={reorderGroups}
       />
       <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
+        {view === 'github' && (
+          <>
+            <header className="flex h-11 shrink-0 items-center gap-2 border-b px-2">
+              <SidebarTrigger className="text-muted-foreground" />
+              <div className="mx-1 h-4 w-px bg-border" />
+              <h1 className="text-sm font-semibold">GitHub</h1>
+              {note && <p className="truncate text-xs text-destructive" role="alert">{note}</p>}
+            </header>
+            <GitHubPage
+              repos={prefs?.repos || []}
+              groups={state.groups}
+              onOpenGroup={(id) => { setView('terminals'); setCurrent(id); }}
+              onCreated={openIssueGroup}
+              onOpenSettings={() => openSettings('repositories')}
+            />
+          </>
+        )}
         {view === 'settings' && (
           <>
             <header className="flex h-11 shrink-0 items-center gap-2 border-b px-2">
@@ -367,7 +399,7 @@ export default function TerminalApp() {
           </>
         )}
         {/* Terminals stay mounted (hidden) while Settings is open, so they don't reconnect. */}
-        <div className={view === 'settings' ? 'hidden' : 'contents'}>
+        <div className={view !== 'terminals' ? 'hidden' : 'contents'}>
         <header className="flex h-11 shrink-0 items-center gap-2 border-b px-2">
           <SidebarTrigger className="text-muted-foreground" />
           <div className="mx-1 h-4 w-px bg-border" />

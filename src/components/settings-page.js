@@ -7,10 +7,11 @@ import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import ShortcutEditor from './shortcut-editor';
 import HookCards from './hook-cards';
+import RepoEditor from './repo-editor';
 
-function Section({ title, description, children }) {
+function Section({ id, title, description, children }) {
   return (
-    <section className="rounded-xl border bg-card shadow-window">
+    <section id={id} className="scroll-mt-6 rounded-xl border bg-card shadow-window">
       <header className="border-b px-5 py-3.5">
         <h2 className="text-sm font-semibold">{title}</h2>
         {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
@@ -281,6 +282,14 @@ export default function SettingsPage({ settings, defaults, onChange }) {
           description="Show when Claude Code or Cursor is working, done or needs you. Hooks run for every Claude Code or Cursor session on this machine, but only act inside web-tmux windows."
         >
           <HookCards />
+        </Section>
+
+        <Section
+          id="repositories"
+          title="Repositories"
+          description="GitHub repositories for the GitHub page, and the folder where each one lives. Groups made from an issue start in that folder."
+        >
+          <RepoEditor repos={settings.repos || []} save={save} error={errors.repos} />
         </Section>
 
         <Section title="Shortcuts" description="Vim-style keys: the leader, then one key. Click a key to change it.">

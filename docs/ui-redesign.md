@@ -1,6 +1,6 @@
 # UI redesign plan
 
-**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1–11 done and committed on 2026-11-29. Next: phase 12. Progress is the checklist under the table in section 7.
+**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1–12 done and committed on 2026-11-29. Next: phase 13. Progress is the checklist under the table in section 7.
 
 **Working agreement:** at the end of a phase the agent ticks its box in section 7, updates this status line, writes notes for the next phase in section 10, and commits the phase. Since 2026-11-29 the owner has asked the agent to commit each finished phase and carry on to the next, stopping only for real decisions. A new session starts by reading this file, sections 7 and 10 first.
 
@@ -333,7 +333,7 @@ The first-run screen's hook install is added in phase 10. The GitHub sidebar ent
 - [x] Phase 9: Agent hooks and status (notes in section 10)
 - [x] Phase 10: Status indicators UI (notes in section 10)
 - [x] Phase 11: GitHub integration (notes in section 10)
-- [ ] Phase 12: GitHub page
+- [x] Phase 12: GitHub page (notes in section 10)
 - [ ] Phase 13: Release
 - [ ] Phase 14: Key hint popup
 
@@ -930,3 +930,33 @@ Done in phase 1 (see below).
 - Repo picker (tabs or a select). Search box (debounced, about 300 ms). Issue rows with number, title, labels (GitHub colors), author and updated time, and an "Open on GitHub" link.
 - "Work on this" calls `issue-group`, switches to the group, and shows "already has a group" when `existing` is set. Mark issues that already have a group (match `group.issue`).
 - Add a palette action "GitHub issues".
+
+### Phase 12 results (2026-11-29)
+
+**Built**
+- **Sidebar footer:** Memory, then GitHub, then Settings (as section 3 specifies). GitHub uses lucide's `FolderGit2`, because lucide-react 1.x has no brand icons.
+- **`src/components/github-page.js`**, opened in the main area like Settings, with terminals mounted and hidden:
+  - When `gh` is missing or signed out, it shows the server's message.
+  - With no repositories, an empty state with "Add a repository" opens Settings scrolled to Repositories.
+  - With more than one repo, a repo switcher; a search box (300 ms debounce, stale responses dropped).
+  - Issue rows show number, title, labels in their GitHub colors, author, updated time, an "Open on GitHub" link (new tab, `noopener`), and "Work on this", or "Open group" when the issue already has one.
+  - "Work on this" creates the group and switches to it; an existing group is opened with a note.
+- **Settings → Repositories** (`src/components/repo-editor.js`): rows of repository and local folder, add and remove, and "Save repositories", which appears only when something changed. The server's error (for example "acme/web-tmux: directory not found") shows below.
+- **Palette** action "GitHub issues".
+
+**Fixed along the way:** the repo editor reset its rows on every 3 s poll, which hands over a new `repos` array each time, so typing was wiped. It now resets only when the saved list really changes.
+
+**Checked** on the copy, with a fake `gh` (two issues) and temp paths:
+- the empty state, then "Add a repository" landing on the Settings section
+- a missing folder showed the error, and the draft survived a poll
+- saving with a real folder worked
+- the issue list showed labels, authors and times
+- "Work on this" created `#42 Leader key does no…` with its terminal in the repo folder, and the row then showed "Open group", which switched to it
+- `pnpm test` and `pnpm build` pass
+
+### Notes for phase 13 (release)
+- **README:** what it is (screenshot), requirements (Node 22, pnpm, tmux 3.x, optional `gh`, Claude Code or Cursor for status), install and run (`pnpm install`, `pnpm build`, `pnpm start`, or `pnpm dev`), localhost only, the leader key and defaults, where files live (state, settings, hook script), and what hooks change in the agents' files and how to remove them.
+- **Security notes:** localhost binding, cookie token and Origin checks, the hook script's guarantees, and that GitHub calls use the owner's `gh` session.
+- **License check:** list the dependency licenses (`pnpm licenses list`). Choose the project license with the owner; `package.json` says ISC today. Ask before changing it.
+- **Screenshots:** take them from a copy server with demo groups, saved under `docs/`.
+- Mention the open phase 0 keyboard checks (`Ctrl+;` on other systems, `Ctrl+W`) as known issues.
