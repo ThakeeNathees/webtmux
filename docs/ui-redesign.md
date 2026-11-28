@@ -1,0 +1,445 @@
+# UI redesign plan
+
+**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phase 1 (UI foundation) done on 2026-11-29 and waiting for the owner to check it. Next: phase 2. Progress is the checklist under the table in section 7.
+
+**Working agreement:** one phase per session. At the end of a phase the agent ticks its box in section 7, updates this status line, writes notes for the next phase in section 10, and stops for the owner to check. A new session starts by reading this file, sections 7 and 10 first.
+
+Tags:
+- **[Decided]** asked for or agreed by the owner.
+- **[Default]** chosen to fill a gap, and accepted when the owner finalized the plan.
+- **[Verify]** needs a test before we rely on it. If a test fails, revisit that item with the owner.
+
+## 1. Goal
+
+- Managing many terminal sessions has become hard. This app is the GUI for managing them. **[Decided]**
+- Typical use: a coding agent and a reviewing agent (Claude Code and Cursor, both interactive) grouped per task. **[Decided]**
+- A product that can be open sourced: rich, polished, minimal, no bloat. **[Decided]**
+- Worktrees are managed by the owner, not by the app. **[Decided]**
+- Name: `web-tmux` everywhere. The code's `web-termux` is renamed (Termux is an Android app). **[Default]**
+
+## 2. Today
+
+- Left rail of groups. The selected group shows all its terminals in an auto-sized grid.
+- API: create and delete only. No rename, no saved layout.
+- Remove group uses a browser `confirm()`. Closing a terminal kills it immediately.
+- Every shell starts in `~`.
+- Saved state lives in the OS temp directory.
+- Terminals use the default xterm.js renderer with `"DejaVu Sans Mono"`.
+
+## 3. UI
+
+### Components
+- shadcn (or a similar React library). No hand-built components unless small and simple. **[Decided]**
+- Dockview for windows, themed to match shadcn. **[Default]**
+- Tailwind is added. shadcn is set up for JavaScript. **[Default]**
+- No browser alerts, confirms or prompts. Modals only. **[Decided]**
+
+### Look
+- Rich, polished, minimal dashboard. **[Decided]**
+- Layered dark surfaces, thin borders, soft shadows on floating windows, one accent, subtle motion, dense spacing. **[Default]**
+- Themes are decoupled from components and switchable in Settings. Ship a default, add more later. **[Decided]**
+- A theme is one set of tokens covering the app and the terminal colors. Ship one dark and one light theme. **[Default]**
+
+### App shell
+```
+┌──────────────┬───────────────────────────────────────────────┐
+│ ◧ web-tmux   │ api-refactor ✎                   + Terminal   │
+│ ⌕ Search     ├────────────────────────┬──────────────────────┤
+│              │ [claude ●] [shell]  ✕  │ [cursor ●]        ✕  │
+│ GROUPS     + │                        │                      │
+│▌api-refactor●│                        │                      │
+│  web-ui     ●│                        ├──────────────────────┤
+│  infra       │                        │ [tests]           ✕  │
+│              │                        │                      │
+│ GitHub       │                        │                      │
+│ ⚙ Settings   │                        │                      │
+└──────────────┴────────────────────────┴──────────────────────┘
+```
+- Keep the group sidebar. **[Decided]**
+- GitHub entry in the sidebar. **[Decided]** Settings below it, opening a full page. **[Default]**
+- Sidebar collapses to icons. **[Default]**
+- Command palette to jump to a group or window, or run an action. **[Default]**
+- First run: a "Create your first group" screen with an optional hook install. **[Default]**
+- Desktop browser only. **[Default]**
+
+### Windows (inside a group)
+- Each terminal looks like a real window with a title bar and close button. **[Decided]**
+- Windows can be dragged, docked and arranged inside the group. **[Decided]**
+- Tabs, floating windows and a maximize button. **[Default]**
+- A window is titled after its running command until the owner renames it by double-clicking the title. **[Default]**
+
+### Terminal font
+- Box-drawing characters join with no gaps. **[Decided]**
+- Use the xterm.js WebGL renderer, which draws box characters itself. The default renderer is the likely cause of the gaps. **[Default]** Verified in phase 0: the DOM renderer leaves gaps even with JetBrains Mono, and WebGL joins them with any font. Use `@xterm/addon-webgl@0.18.0` (0.19 targets xterm 6).
+- Bundle JetBrains Mono and load it before opening a terminal. **[Default]** Phase 0 found that neither DejaVu Sans Mono nor JetBrains Mono is installed on the owner's machine, so today's terminal falls back to Nimbus Mono PS.
+- Turn the tmux status bar off per session. It currently shows inside every window. **[Default]**
+- WebGL for visible terminals only, with a fallback, because browsers limit active contexts. **[Default]** Verified in phase 0: Chrome 144 keeps 16 contexts and drops the oldest. Disposing the addon on `onContextLoss` falls back to the DOM renderer with content intact.
+
+### Status indicators
+- Red dot on a sidebar group when any agent in it is done. **[Decided]**
+- Indication in the window title bar. **[Decided]**
+- Done, Needs you and Error each show an indication. **[Decided]** Their behavior will be refined later. **[Decided]**
+
+| State | Indication | Tag |
+|---|---|---|
+| Done | Red dot | **[Decided]** |
+| Needs you | Amber pulsing dot | **[Default]** |
+| Error | Warning icon | **[Default]** |
+| Working | Small spinner | **[Default]** |
+| Idle | Nothing | **[Default]** |
+
+- A group shows its most urgent state: Needs you, Error, Done, Working. **[Default]**
+- Done and Error clear when the window is focused. They are not raised for a focused window while the page is visible. If the browser tab is hidden they are raised, and clear when the owner returns. Needs you clears when the agent resumes. **[Default]**
+
+### Memory indicator
+- Memory usage is visible in the app, because running several projects at once can freeze the owner's laptop. **[Decided]**
+- The whole component turns red when usage is above a threshold. The threshold is set in Settings, default 90%. **[Decided]**
+- It shows the whole machine's memory, not only web-tmux's. **[Default]**
+- It shows a percentage with a progress bar. **[Decided]**
+- It sits in the sidebar above GitHub and Settings, and stays visible when the sidebar is collapsed. **[Default]**
+
+```
+│ Memory      72% ▓▓▓▓▓▓▓░░░ │   normal
+│ ⚠ Memory    93% ▓▓▓▓▓▓▓▓▓░ │   whole block red
+```
+- Above the threshold it also shows a warning icon, so the alert doesn't rely on color alone. **[Default]**
+- Hovering shows used and total memory, and swap. **[Default]**
+- Usage is `(MemTotal - MemAvailable) / MemTotal` from `/proc/meminfo`, refreshed every few seconds. **[Default]**
+- macOS needs its own reading. **[Verify]**
+
+### Per-group usage
+- Each group in the sidebar shows its memory as a percentage in small text below its name, with CPU beside it. **[Decided]**
+
+```
+│▌api-refactor            ● │
+│   mem 10% · cpu 4%        │
+│  web-ui                   │
+│   mem 3% · cpu 0%         │
+```
+- Both are shares of the whole machine, so 100% CPU means all cores busy. **[Default]**
+- Measured over every process started under the group's terminals. Memory uses PSS, so shared memory isn't counted twice. CPU is the change between two readings. **[Default]**
+- Refreshed every 5 to 10 seconds. **[Default]**
+- Hovering shows the breakdown per terminal and memory in GB. **[Default]**
+- Processes that detach from the terminal (Docker containers, background services) are not counted, so group figures don't add up to the machine total. **[Default]**
+- Hidden when the sidebar is collapsed. **[Default]**
+- macOS needs its own reading. **[Verify]**
+
+## 4. Behavior
+
+### Groups
+- Clicking a group name renames it. **[Decided]**
+- Clicking an unselected group selects it. Clicking the selected group's name (sidebar or header) edits it in place. Enter saves, Esc cancels. **[Default]**
+- A new group always starts with one fresh terminal. **[Decided]**
+- A group can hold terminals running in different folders. **[Decided]**
+- New groups go at the bottom. Drag to reorder. No automatic reordering. **[Default]**
+- Delete from the group's menu. A modal lists what is still running. **[Default]**
+
+### Closing a window
+- Confirm if anything is running (agent, vim, etc.). Close immediately if it is only an idle shell. **[Decided]**
+- Check: the pane's foreground command is not the shell, or the shell has child jobs (catches suspended vim and background jobs). The modal names them. **[Default]**
+- Shell prompt plugins and similar helpers can run as child processes. They must not trigger the modal. Phase 0 result: helpers that last a short time are filtered by taking two readings about 400 ms apart and counting only what appears in both. Helpers that keep running as children of the shell (a coproc, zsh's gitstatusd) look exactly like background jobs, so they need a small ignore list by command name (section 10).
+
+### Start directory
+- `~` by default, changeable in Settings. **[Decided]**
+- Order: group directory, then the Settings default, then `~`. **[Default]**
+- The group directory can be set from the group menu, and is filled in for groups made from GitHub. **[Default]**
+- A missing directory falls back to the next one and says so. **[Default]**
+
+### Persistence and reconnecting
+- Each group's docking, tabs and sizes are saved on the server. **[Default]**
+- Settings go in `~/.config/web-tmux/`, state in `~/.local/state/web-tmux/`. Existing state is migrated from the temp directory. The tmux socket stays on a short path. **[Default]**
+- After a reboot, tmux sessions are gone. Groups, names and directories remain, and each empty group offers a new terminal. Running programs are not restored. **[Default]**
+- Opening the app in a second tab: the newest viewer takes the terminal, and the old one says "Opened elsewhere" with a **Take over** button. **[Default]**
+
+### Keyboard (vim style)
+- Vim-style bindings. **[Decided]**
+- A leader key, `Ctrl+;` by default, followed by one plain key. `Ctrl` does not need to be held for the second key. **[Decided]**
+- The leader and the bindings are configurable in Settings, with defaults. **[Decided]**
+
+Default bindings **[Default]**
+
+| After the leader | Action |
+|---|---|
+| `h` `j` `k` `l` | Move focus between windows |
+| `H` `J` `K` `L` | Move the window |
+| `1`…`9` | Jump to a group |
+| `c` | New terminal |
+| `v` / `s` | New terminal to the right / below |
+| `q` | Close window (same confirmation as the close button) |
+| `z` | Maximize or restore |
+| `:` | Command palette |
+
+How it works **[Default]**
+- Every key goes to the terminal except the leader. After the leader, the app takes exactly one key, then returns to normal.
+- If `Ctrl` is still held on that key, it counts as the same command.
+- A badge shows that the app is waiting. `Esc`, an unknown key or about 1 second cancels, and nothing is typed into the terminal.
+- Focus moves repeat within a short window (`leader l l`). Repeat can be turned off.
+- Pressing the leader twice sends it to the terminal, for leaders a terminal can receive.
+- Lists and the palette also accept `Ctrl+j` and `Ctrl+k`.
+- Editing: record a new key per action, warn on duplicates, reset one or all to defaults.
+- Match keys so that non-US layouts work. **[Verify]** Pending owner, see section 10.
+- `Ctrl+;` needs testing in Chrome and Firefox, and some Linux input methods use it. **[Verify]** Pending owner, see section 10.
+
+#### Key hint popup (last phase)
+- After the leader, a popup in the bottom right lists the keys and what they do, like Helix, so nothing has to be memorized. **[Decided]**
+- Built last, as polish. **[Decided]**
+
+```
+                          ┌─ Leader ──────────────────────┐
+                          │ h j k l   Move focus          │
+                          │ H J K L   Move window         │
+                          │ 1-9       Jump to group       │
+                          │ c         New terminal        │
+                          │ v / s     Split right / below │
+                          │ q         Close window        │
+                          │ z         Maximize or restore │
+                          │ :         Command palette     │
+                          └───────────────────────────────┘
+```
+- It reads the current bindings, so custom keys show correctly. **[Default]**
+- It replaces the waiting badge. It opens as soon as the leader is pressed and stays until a key or `Esc`, so the 1 second timeout no longer applies while it is shown. **[Default]**
+- It floats over the terminals without resizing them or taking their focus. **[Default]**
+- It can be turned off in Settings, which brings back the badge and timeout. **[Default]**
+
+### Settings
+
+| Section | Contents | Tag |
+|---|---|---|
+| Appearance | Theme | **[Decided]** |
+| Terminal | Default start directory | **[Decided]** |
+| Terminal | Font size, cursor style, scrollback, shell | **[Default]** |
+| Agent hooks | Install and remove, per agent | **[Decided]** |
+| General | Memory alert threshold, default 90% | **[Decided]** |
+| Shortcuts | Change the leader and bindings, reset to defaults | **[Decided]** |
+| Shortcuts | Turn the key hint popup on or off (phase 14) | **[Default]** |
+| Repositories | GitHub repo to local directory | **[Decided]** need, **[Default]** shape |
+
+Left out: accounts, home dashboard, usage charts, plugins, launch presets. **[Default]**
+
+## 5. Agent status and hooks
+
+- Install and remove Claude Code and Cursor hooks from the app, with no manual setup. **[Decided]**
+- Installed hooks update automatically when the app starts. **[Decided]**
+- Show which window an agent is running in. **[Decided]**
+- Settings entries call a script owned by web-tmux. It runs `tmux set-option -p -t "$TMUX_PANE" @wt_state <state>`. The server reads this in its 2 second poll and maps pane to session to window. **[Default]**
+- Touch only web-tmux entries, keep a backup, refuse files that can't be parsed, preview in a modal on first install and on remove. **[Default]**
+- Agents outside web-tmux are ignored. **[Default]**
+
+### Test results
+Claude Code 2.1.332, cursor-agent 2026.11.22-e9042b2, tmux 3.5a, with project-level hook files in a scratch folder.
+
+| Finding | Result |
+|---|---|
+| Hooks receive `TMUX_PANE` and can tag the pane | Verified, both agents |
+| Without `TMUX_PANE`, the pane is found through parent processes | Verified, both agents |
+| Cursor also runs Claude hooks (double firing) | Verified |
+| Claude permission wait: `PermissionRequest`, then `Notification` about 6 s later | Verified |
+| Cursor permission wait | No prompt appeared, commands ran automatically. Not tested |
+| Claude interrupt (Esc, Ctrl-C) | No `Stop` fires |
+| Cursor interrupt | `stop` `aborted`, then `stop` `error` about 20 ms later |
+| Claude `StopFailure` | Could not be reproduced |
+| Claude `AskUserQuestion` (phase 0, bypass permissions on) | `PreToolUse` then `PermissionRequest` with `tool_name` `AskUserQuestion` at once, `Notification` `permission_prompt` 6 s later, and `PostToolUse` when answered. Works as "Needs you" |
+| Claude `Stop` with a background task (phase 0) | `Stop` carries `background_tasks: [{status: "running", …}]`. When the task ends, Claude resumes on its own: `UserPromptSubmit`, then `Stop` with `background_tasks: []` |
+| Claude `SubagentStop` | Fired once after a normal `Stop` with an empty `agent_type`. Ignore it for state |
+
+### Mapping
+
+| State | Claude Code | Cursor |
+|---|---|---|
+| Working | `UserPromptSubmit`, `PostToolUse` | `beforeSubmitPrompt` |
+| Needs you | `PermissionRequest` (also fires for `AskUserQuestion`, verified) | No signal found |
+| Done | `Stop` | `stop` `completed` |
+| Error | `StopFailure` **[Verify]** | `stop` `error`, unless it follows `aborted` |
+| Idle | `SessionEnd` | `sessionEnd`, `stop` `aborted` |
+
+Rules **[Default]**
+- Ignore Claude hook events whose input contains `cursor_version`.
+- Claude interrupt fallback: if `Esc` or `Ctrl+C` is typed in a Working window, show Idle. The next hook event corrects it if the agent is still running.
+- Cursor shows no "Needs you" until a signal is confirmed.
+- If `Stop` reports running background tasks (`background_tasks` has an entry with `status: "running"`), stay Working. Verified in phase 0.
+
+Hook script safety. Installed hooks run in **every** Claude and Cursor session on the machine. **[Default]**
+- Always exit 0 and print nothing to stdout. A hook's exit code or output can block or approve an agent's action.
+- Exit at once unless the pane belongs to web-tmux's tmux socket, including in the parent process fallback.
+- Time out quickly, so a hung tmux call never stalls the agent.
+- Live at a stable path outside the repo (`~/.local/share/web-tmux/`). The settings entry checks the script exists (`[ -x … ]`) and still exits 0 if it doesn't.
+
+## 6. GitHub
+
+- A GitHub page from the sidebar: select a repo, see its issues, create a group to work on an issue. **[Decided]**
+- Per-repo local directory, so the group's terminals start there. **[Decided]**
+- Use the `gh` and `git` CLIs. **[Decided]**
+- The repo list is what the owner adds in Settings (repo plus local directory). **[Default]**
+- Show open issues, with search. **[Default]**
+- The group is named from the issue number and title, within the 40 character limit. If the issue already has a group, open it. **[Default]**
+- The app creates no branches or worktrees and sends nothing to an agent. **[Default]**
+- Clear messages when `gh` is missing or signed out. **[Default]**
+- PR status and other repo information come later. It differs per terminal folder, not per group. **[Decided]** to define later.
+
+## 7. Phases
+
+UI and function are separate. One phase at a time, each ending with the app working and `pnpm test` passing. The order is **[Default]**.
+
+| Phase | Type | Contents | Done when |
+|---|---|---|---|
+| 0 | Verify | Every **[Verify]** item that can be tested before building (the rest in the phase that builds it), the `Ctrl+W` gap in section 8, and the leader in Firefox and Chrome on Linux | Each has a result written here |
+| 1 | UI | shadcn, theme tokens, default theme, app shell, sidebar, modal replacing `confirm()`, font and renderer, status bar off, rename display text and package to `web-tmux` (not file paths) | Today's features in the new look; box characters join |
+| 2 | UI | Dockview windows: title bar, close, drag, dock, tabs, float, maximize; terminal effect no longer depends on the session name | Windows rearrange without reconnecting |
+| 3 | Function | Durable storage and migration, including the `web-termux` socket and state paths without losing live sessions (also used by `test/check.js`); APIs for group and window rename, running command, group with terminal, running check, layout, group order and directory; takeover notice from server | API tests pass; data survives a restart |
+| 4 | UI | Inline group and window rename, command-based window titles, close and delete modals, restored layout, group ordering, "Opened elsewhere" | Phase 3 works in the app |
+| 5 | Function | Settings store, start directory, terminal options | Settings persist and apply to new terminals |
+| 6 | UI | Settings page, light theme, theme switching | Phase 5 is editable in the app |
+| 6a | Function | Memory reading and API, saved alert threshold, per-group memory and CPU | Machine usage matches `free`; a busy process shows up in its group |
+| 6b | UI | Memory indicator, red state, threshold in Settings, usage text under each group | It turns red above the set value and updates without a reload |
+| 7 | Function | Leader key, default bindings, saved custom bindings | Navigation without a mouse; typing in vim is unaffected |
+| 8 | UI | Command palette, waiting badge, shortcut editor in Settings, first-run screen | Bindings can be changed in the app; any group or window reachable from the palette |
+| 9 | Function | Hook install, remove, auto update; status from tmux | Status in the API; existing user hooks intact |
+| 10 | UI | Hook cards, sidebar and title bar indicators | Done in a hidden group shows on sidebar and window |
+| 11 | Function | `gh` and `git` integration, repo directories, group from issue | An issue creates a group whose terminal starts in the repo |
+| 12 | UI | GitHub page and sidebar entry | The issue flow works in the app |
+| 13 | Release | README, screenshots, license check, notes on security and what hooks change | A new user can install and run it from the README |
+| 14 | UI | Key hint popup after the leader, with its on/off setting | Every current binding is listed, including custom ones |
+
+The first-run screen's hook install is added in phase 10. The GitHub sidebar entry appears in phase 12.
+
+### Progress
+
+- [ ] Phase 0: Verify (results in section 10). Agent part done; owner checks 1–6 in section 10 still open. They don't block phase 1.
+  - [x] WebGL renderer joins box characters
+  - [x] WebGL context limit and DOM fallback
+  - [x] Dockview keeps panel content mounted
+  - [x] Close-window running check, prompt helpers
+  - [x] Claude `AskUserQuestion` as "Needs you"
+  - [x] Claude `Stop` with background tasks
+  - [x] Linux input method does not take `Ctrl+;` (this machine, from config; owner step 1 confirms it with real keypresses)
+  - [ ] Leader `Ctrl+;` in Chrome, with real keypresses: **owner**
+  - [x] Leader in Firefox: skipped by the owner on 2026-11-29 (Firefox is not a target for now)
+  - [ ] Non-US layout: **owner**, optional
+  - [ ] `Ctrl+W` in a tab, an app window, and fullscreen with Keyboard Lock: **owner**
+  - [ ] Claude `StopFailure`: not reproducible on demand, moved to phase 9
+  - [ ] Cursor permission wait: moved to phase 9
+  - [ ] macOS memory readings: not testable on Linux, moved to phase 6a
+- [x] Phase 1: UI foundation, shell, font and renderer (notes in section 10)
+- [ ] Phase 2: Dockview windows
+- [ ] Phase 3: Durable storage and APIs
+- [ ] Phase 4: Rename, modals, layout restore
+- [ ] Phase 5: Settings store
+- [ ] Phase 6: Settings page and themes
+- [ ] Phase 6a: Memory and CPU readings
+- [ ] Phase 6b: Memory indicator UI
+- [ ] Phase 7: Leader key and bindings
+- [ ] Phase 8: Palette, badge, shortcut editor, first run
+- [ ] Phase 9: Agent hooks and status
+- [ ] Phase 10: Status indicators UI
+- [ ] Phase 11: GitHub integration
+- [ ] Phase 12: GitHub page
+- [ ] Phase 13: Release
+- [ ] Phase 14: Key hint popup
+
+### Later
+- Handoff between agents (coder to reviewer): parked. **[Decided]**
+- Notifications and sounds, more themes, PR and repo status, launch presets.
+
+## 8. Known gaps and risks
+
+| Gap | Effect | Plan |
+|---|---|---|
+| `Ctrl+W` closes the browser tab | A vim user pressing it loses the view (sessions survive) | **[Verify]** whether an installed app window passes it through (secondary sources disagree). Fullscreen with Keyboard Lock is reported to work in Chromium. A leave-page warning is a browser dialog, so it needs the owner's approval. Pending owner, see section 10 |
+| Cursor permission wait | No "Needs you" for Cursor | Retest with command approval turned on |
+| Claude runs with permissions bypassed on the owner's machine | Permission-based "Needs you" will be rare | Confirm `AskUserQuestion` works as a signal |
+| Claude interrupt fallback is a guess from keystrokes | The dot can be briefly wrong | Refine with the indicator behavior later |
+| Agent hooks can change between versions | Status can silently stop working | Record tested versions; show last event time per agent in the hook card |
+| Switching groups reattaches terminals | Brief redraw, only recent scrollback replayed | Keep today's behavior; revisit after phase 2 |
+
+## 9. Technical constraints
+
+- One viewer per session: a new connection closes the old one (`server.js`, `bindClient`).
+- Unmounting a pane drops its WebSocket. Dockview must keep panel content mounted when tabbed, moved or floated. Verified in phase 0 with `dockview-react@8.10.0` and React 19 (section 10).
+- The terminal effect depends on the session name, so renaming reconnects. Fix in phase 2, before rename.
+- New features need API routes and saved state (`src/lib/api.js`, `src/lib/termux.js`).
+- Unix socket paths are limited to 108 bytes.
+- The browser loads state once and does not refresh it. Memory and CPU usage (phase 6b) and agent status (phase 10) need polling or a push from the server.
+- Limits: 24 sessions, 40 groups.
+- Localhost only.
+
+## 10. Phase notes
+
+### Phase 0 results (2026-11-29)
+
+Tested on Arch Linux, GNOME on Wayland, ibus, Chrome 144, xterm.js 5.5.0, tmux 3.5a, Claude Code 2.1.332. Spike code was temporary and is not in the repo. The manual key test page is `test/manual/keys.html`.
+
+**Terminal rendering.** The same box-drawing sample was rendered with four setups: DOM or WebGL, each with the current font stack and with JetBrains Mono. With the DOM renderer, lines break between cells for both fonts. With WebGL every box joins, including rounded corners, double lines, blocks and diagonals. The font is not the cause, the renderer is. Checked by agent screenshot; the owner can confirm by eye in phase 1.
+
+**WebGL contexts.** In Chrome 144, 24 WebGL terminals opened in one page left the first 8 with a lost context, so the limit is 16 and the oldest go first. Disposing the addon in `onContextLoss` redraws that terminal with the DOM renderer and keeps its content. Phase 1/2: load WebGL only for visible terminals, and dispose it when a panel is hidden.
+
+**Dockview (`dockview-react@8.10.0`, React 19).** Each panel held an xterm and a timer standing in for the WebSocket. Tab switches, moving a panel into another group, moving it to a new split, floating, maximizing and restoring never unmounted a panel: 1 mount, 0 unmounts each, and the timers kept running. This holds with the default renderer (`onlyWhenVisible`) too. A hidden tab's element is only detached from the DOM, and xterm with WebGL redraws correctly when it is shown again. Moves were driven through the Dockview API, which drag and drop also uses; check by hand in phase 2. Proposal, not tested: skip fitting a detached terminal and fit it again when it is shown.
+
+**Running check before closing a window.** Tested on a separate tmux socket with `#{pane_pid}`, `#{pane_current_command}` and the shell's child processes:
+
+| Case | Foreground | Children | Result |
+|---|---|---|---|
+| Idle shell | bash | none | idle, correct |
+| vim open | vim | vim | running, correct |
+| vim suspended (Ctrl-Z) | bash | vim (state T) | running, correct |
+| `sleep 100 &`, also after `disown` | bash | sleep | running, correct |
+| Prompt command (`PROMPT_COMMAND="sleep 0.3"`) | sleep for about 300 ms after each prompt | sleep | false positive in 4 of 20 samples |
+| Helper that daemonizes (`setsid`) | bash | none | idle, correct |
+
+Bash gives prompt commands and coprocs their own process group, the same as real jobs, so process groups can't separate them. Proposed rule for phase 3, not tested beyond a 300 ms helper: take two readings about 400 ms apart and count a process only if it is in both. A slow git prompt in a big repo may last longer; tune this in phase 3. Ignore children by command name from a short list that starts with `gitstatusd`. The owner's bash has no prompt helpers today.
+
+**Claude hooks.** See the test results in section 5. AskUserQuestion raises "Needs you" through `PermissionRequest` even with permissions bypassed. `Stop` lists running background tasks, so the "stay Working" rule works.
+
+**Input method.** ibus runs here. Its emoji shortcut is `Super+.` and `Super+;`, which is the schema default of the installed ibus (no override, no user setting). So ibus here doesn't take `Ctrl+;`. That was checked from config only; owner step 1 confirms it with real keypresses. Older ibus versions are reported to have used `Ctrl+.` and `Ctrl+;` (not verified), and fcitx can bind keys too. The README should mention this (phase 13).
+
+**Non-US layouts.** Match the leader by `event.code` (`Semicolon`, the physical key) and the following key by `event.key`, so `h j k l` follow the layout's letters. The test page does this.
+
+**Other findings**
+- `pnpm test` fails while the owner's dev server runs on :8787, because Next 16 refuses a second dev server in the same folder. Stop the dev server before running tests.
+- A tmux socket inside the agent's scratchpad path is over the 108-byte limit. Keep socket paths short (section 9).
+
+### Owner checks left from phase 0
+
+Serve the page and open it in Chrome:
+```
+python3 -m http.server 8798 --bind 127.0.0.1 --directory test/manual
+# http://127.0.0.1:8798/keys.html
+```
+1. **Leader.** Click in the terminal box and press `Ctrl+;` then `l`. The rows should read "LEADER detected" and "COMMAND after leader: l". Also try holding Ctrl for the second key (`Ctrl+;`, `Ctrl+l`).
+2. **Ctrl+W in a tab.** Press `Ctrl+W`. If the tab closes, the gap is confirmed (expected).
+3. **Ctrl+W in an app window.** Run `google-chrome-stable --app=http://127.0.0.1:8798/keys.html`, or install the page as an app from Chrome's menu (Cast, save and share → Install page as app), and press `Ctrl+W`. Record whether the window closes or the row "Ctrl+W reached the page" appears.
+4. **Ctrl+W in fullscreen with Keyboard Lock.** In a normal tab, click "Fullscreen + Keyboard Lock" and press `Ctrl+W`.
+5. **Firefox.** Skipped by the owner.
+6. **Non-US layout (optional).** Switch to another layout and repeat step 1.
+
+Write each result here; the agent reads them at the start of phase 1 or phase 7.
+
+### Notes for phase 1
+Done in phase 1 (see below).
+
+### Phase 1 results (2026-11-29)
+
+**Built**
+- Tailwind 4 (`@tailwindcss/postcss`) and shadcn for JavaScript (`components.json` with `tsx: false`). The components are in `src/components/ui/`: button, input, alert-dialog, dropdown-menu, tooltip and sidebar (with sheet, separator, skeleton and `src/hooks/use-mobile.js`).
+- Theme tokens in `src/app/globals.css`, one set per theme, chosen by `<html data-theme="dark">`. The set includes the terminal colors (`--term-*`). `src/lib/terminal-theme.js` reads them into an xterm theme, converting oklch and other CSS colors to hex. Phase 6 adds a light set and switches `data-theme`.
+- App shell: the shadcn sidebar collapses to icons, with a group list, a "+" for new groups, a per-group menu (Delete group), and a terminal count. The header has a sidebar toggle, the group name, and an optional name field with "+ Terminal". Empty states have action buttons.
+- A modal replaces `confirm()` for deleting a group. It lists the group's terminals. The running check is phase 3. Closing a terminal is still immediate until phase 4.
+- Terminals: JetBrains Mono 400 and 700 come from `@fontsource/jetbrains-mono` and are awaited before `term.open`. They use the WebGL renderer (`@xterm/addon-webgl@0.18.0`) and fall back to DOM on context loss. Each window has a title bar and a close button. The scrollbar is thin.
+- The tmux status line is off: `hideStatus()` in `termux.js` runs on spawn and on every attach, so existing sessions lose it too.
+- Display text was renamed to `web-tmux`: the package name, page title, log line, stderr prefix, and `waitReady` in `test/check.js`. Socket and state paths, `__webTermux`, the `termux` cookie and `TERMUX_TOKEN` stay until phase 3.
+
+**Checked** on a copy of the repo on port 8792, with its own tmux socket. Creating a group, a named terminal and an unnamed one; typing; `exit` removing the pane; the close button; switching groups (reconnect and replay); the delete modal; reload; collapsing the sidebar. A box-drawing sample joins (WebGL, JetBrains Mono loaded, `tmux show -v status` prints `off`). `pnpm test` and `pnpm build` pass on the copy.
+
+**Gotchas for later phases**
+- The shadcn CLI (4.22.2) wrote `import { cn } from "cn"` and installed an unrelated npm package named `cn`. That was fixed by hand (`src/lib/utils.js`, with clsx and tailwind-merge). Check imports after every `shadcn add`.
+- The shadcn sidebar binds `Ctrl+B` globally. That was removed in `sidebar.jsx`, because every key belongs to the terminal. Check new shadcn components for global key handlers.
+- `suppressHydrationWarning` is on `<html>` and `<body>`: a browser extension (ColorZilla) adds attributes and caused a hydration warning.
+- Test on a copy (`tar` the repo without `.next` into the scratchpad, then `PORT=8792 node server.js`). The owner's dev server on :8787 blocks a second dev server in the same folder. Don't run `next build` in the repo while it runs.
+- A new group still starts empty; "new group with one terminal" is phase 3. Settings, GitHub, search, memory and status dots were left out on purpose.
+
+### Notes for phase 2
+- Use `dockview-react@8.10.0` (tested in phase 0). Panels stay mounted through tabs, moves, float and maximize, even with the default renderer.
+- Drop `session.name` from the terminal effect's dependencies in `terminal-pane.js`, so renaming doesn't reconnect.
+- Dispose WebGL for hidden panels and load it again when they are shown (Chrome keeps 16 live contexts). Proposal, not tested: skip `fit()` while a panel is detached.
+- Theme Dockview from the existing tokens in `globals.css`. Don't add new colors.
+- After `shadcn add`, check for `from "cn"` imports and global key handlers.
+- Nothing has been committed yet (phases 0 and 1); ask the owner.

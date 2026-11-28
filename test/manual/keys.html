@@ -1,0 +1,110 @@
+<!doctype html>
+<!--
+  Phase 0 manual key test. Real keypresses only: synthetic events skip browser shortcuts and the input method.
+  Serve on localhost (Keyboard Lock needs a secure context):
+    python3 -m http.server 8798 --bind 127.0.0.1 --directory test/manual
+  Then open http://127.0.0.1:8798/keys.html and follow the steps in docs/ui-redesign.md, phase 0.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>web-tmux key test</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css">
+<style>
+  body { background: #0e1014; color: #d7dbe2; font: 13px system-ui, sans-serif; margin: 16px; }
+  h1 { font-size: 16px; margin: 0 0 8px; }
+  #term { height: 160px; border: 1px solid #333; padding: 4px; }
+  #badge { display: inline-block; padding: 2px 8px; border-radius: 4px; background: #333; margin-left: 8px; }
+  #badge.on { background: #c58a00; color: #000; }
+  table { border-collapse: collapse; margin-top: 8px; font: 12px ui-monospace, monospace; }
+  td, th { border-bottom: 1px solid #222; padding: 2px 8px; text-align: left; }
+  button { margin-right: 8px; }
+  .muted { color: #888; }
+</style>
+</head>
+<body>
+<h1>web-tmux key test <span id="badge">normal</span></h1>
+<p class="muted">Click inside the terminal box, then press keys. Ctrl+; is the leader: the badge turns amber and the next key is shown as a command.</p>
+<p>
+  <button id="lock">Fullscreen + Keyboard Lock</button>
+  <button id="clear">Clear log</button>
+  <span id="info" class="muted"></span>
+</p>
+<div id="term"></div>
+<table>
+  <thead><tr><th>#</th><th>source</th><th>key</th><th>code</th><th>mods</th><th>composing</th><th>note</th></tr></thead>
+  <tbody id="log"></tbody>
+</table>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js"></script>
+<script>
+  const logEl = document.getElementById('log');
+  const badge = document.getElementById('badge');
+  const info = document.getElementById('info');
+  let n = 0;
+  let leader = false;
+  let leaderTimer = 0;
+
+  function row(source, e, note) {
+    const mods = ['ctrlKey', 'shiftKey', 'altKey', 'metaKey'].filter((m) => e[m]).map((m) => m.replace('Key', '')).join('+');
+    const tr = document.createElement('tr');
+    for (const v of [++n, source, JSON.stringify(e.key), e.code, mods, e.isComposing, note || '']) {
+      const td = document.createElement('td');
+      td.textContent = String(v);
+      tr.append(td);
+    }
+    logEl.prepend(tr);
+  }
+
+  // Match on code (physical key) so the leader works on non-US layouts; show key too for comparison.
+  const isLeader = (e) => e.ctrlKey && !e.altKey && !e.metaKey && e.code === 'Semicolon';
+
+  function setLeader(on) {
+    leader = on;
+    badge.textContent = on ? 'LEADER: waiting' : 'normal';
+    badge.className = on ? 'on' : '';
+    clearTimeout(leaderTimer);
+    if (on) leaderTimer = setTimeout(() => setLeader(false), 1000);
+  }
+
+  // Document-level listener: sees keys even when the terminal does not.
+  window.addEventListener('keydown', (e) => {
+    let note = '';
+    if (e.ctrlKey && e.code === 'KeyW') { e.preventDefault(); note = 'Ctrl+W reached the page (preventDefault called)'; }
+    row('window', e, note);
+  }, true);
+
+  const term = new Terminal({ rows: 8, cols: 100, fontSize: 13 });
+  term.open(document.getElementById('term'));
+  term.write('Click here and type. Leader: Ctrl+;\r\n');
+  term.attachCustomKeyEventHandler((e) => {
+    if (e.type !== 'keydown') return !leader;
+    if (leader) {
+      if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return false;
+      row('xterm', e, `COMMAND after leader: ${e.key}`);
+      setLeader(false);
+      return false;
+    }
+    if (isLeader(e)) {
+      row('xterm', e, 'LEADER detected');
+      setLeader(true);
+      return false;
+    }
+    return true;
+  });
+  term.onData((d) => term.write(d === '\r' ? '\r\n' : d));
+
+  document.getElementById('clear').onclick = () => { logEl.textContent = ''; n = 0; };
+  document.getElementById('lock').onclick = async () => {
+    try {
+      await document.documentElement.requestFullscreen();
+      if (!navigator.keyboard || !navigator.keyboard.lock) { info.textContent = 'Keyboard Lock API not available in this browser'; return; }
+      await navigator.keyboard.lock(['KeyW', 'KeyN', 'KeyT']);
+      info.textContent = 'Fullscreen with Keyboard Lock on (KeyW, KeyN, KeyT). Press Esc and hold it to leave.';
+    } catch (err) {
+      info.textContent = `Lock failed: ${err.message}`;
+    }
+  };
+  info.textContent = `${navigator.userAgent.match(/(Chrome|Firefox)\/[\d.]+/)?.[0] || navigator.userAgent} · standalone: ${matchMedia('(display-mode: standalone)').matches}`;
+</script>
+</body>
+</html>
