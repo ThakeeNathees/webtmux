@@ -6,6 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const settings = require('./settings');
+const usage = require('./usage');
 
 const MAX_BUFFER = 256 * 1024;
 const MAX_SESSIONS = 24;
@@ -592,6 +593,7 @@ function boot(port) {
   load();
   const timer = setInterval(poll, 2000);
   timer.unref();
+  usage.startUsage(() => ({ panes: listPanes(), sessions: [...rt.sessions.values()] }));
 }
 
 function detachAll() {

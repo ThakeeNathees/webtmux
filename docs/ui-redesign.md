@@ -1,6 +1,6 @@
 # UI redesign plan
 
-**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1–6 done and committed on 2026-11-29. Next: phase 6a. Progress is the checklist under the table in section 7.
+**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1–6a done and committed on 2026-11-29. Next: phase 6b. Progress is the checklist under the table in section 7.
 
 **Working agreement:** at the end of a phase the agent ticks its box in section 7, updates this status line, writes notes for the next phase in section 10, and commits the phase. Since 2026-11-29 the owner has asked the agent to commit each finished phase and carry on to the next, stopping only for real decisions. A new session starts by reading this file, sections 7 and 10 first.
 
@@ -105,7 +105,7 @@ Tags:
 - Above the threshold it also shows a warning icon, so the alert doesn't rely on color alone. **[Default]**
 - Hovering shows used and total memory, and swap. **[Default]**
 - Usage is `(MemTotal - MemAvailable) / MemTotal` from `/proc/meminfo`, refreshed every few seconds. **[Default]**
-- macOS needs its own reading. **[Verify]**
+- macOS needs its own reading. **[Verify]** Phase 6a falls back to `os.totalmem()`/`os.freemem()`, marked `approximate`, untested; `freemem` on macOS undercounts reclaimable memory.
 
 ### Per-group usage
 - Each group in the sidebar shows its memory as a percentage in small text below its name, with CPU beside it. **[Decided]**
@@ -122,7 +122,7 @@ Tags:
 - Hovering shows the breakdown per terminal and memory in GB. **[Default]**
 - Processes that detach from the terminal (Docker containers, background services) are not counted, so group figures don't add up to the machine total. **[Default]**
 - Hidden when the sidebar is collapsed. **[Default]**
-- macOS needs its own reading. **[Verify]**
+- macOS needs its own reading. **[Verify]** Phase 6a falls back to `ps` RSS and `%cpu` (a decaying average), marked `approximate`, untested.
 
 ## 4. Behavior
 
@@ -325,7 +325,7 @@ The first-run screen's hook install is added in phase 10. The GitHub sidebar ent
 - [x] Phase 4: Rename, modals, layout restore (notes in section 10)
 - [x] Phase 5: Settings store (notes in section 10)
 - [x] Phase 6: Settings page and themes (notes in section 10)
-- [ ] Phase 6a: Memory and CPU readings
+- [x] Phase 6a: Memory and CPU readings (notes in section 10)
 - [ ] Phase 6b: Memory indicator UI
 - [ ] Phase 7: Leader key and bindings
 - [ ] Phase 8: Palette, badge, shortcut editor, first run
@@ -648,3 +648,37 @@ Done in phase 1 (see below).
 - **Refresh:** every 5 s on the server, cached. Add a `usage` field to `/api/state`, or a separate `GET /api/usage`.
 - **Threshold:** add `memoryThreshold` to settings (default 90, range 50–99).
 - **Test:** a busy process (`yes > /dev/null` for a few seconds) shows up in its group's CPU, and machine memory matches `free` within a few percent.
+
+### Phase 6a results (2026-11-29)
+
+**Built** (`src/lib/usage.js`)
+- **Machine memory:** `/proc/meminfo`, with used = `MemTotal - MemAvailable`, the percent of total, and swap used and total.
+- **Per terminal and per group:**
+  - The process tree under each pane pid comes from `/proc/*/stat`.
+  - Memory is PSS from `/proc/<pid>/smaps_rollup`, falling back to `VmRSS`.
+  - CPU is the change in `utime+stime` between samples ÷ `CLK_TCK` ÷ elapsed time ÷ cores, so 100% means every core is busy. A process started since the last sample counts all of its CPU time.
+  - CPU is `null` until there are two samples.
+  - Processes that detach from the terminal (daemons, containers) are not counted, as the plan says.
+- **Sampling:** every 5 s, or `WEB_TMUX_USAGE_MS` (tests use 1000), into a cache. Requests only read the cache.
+- **Output:** `GET /api/usage`, and `usage` in `/api/state`:
+  - `{at, intervalMs, cores, machine: {total, used, available, swapTotal, swapUsed, percent}, groups: {id: {mem, memPercent, cpu}}, sessions: {id: {mem, memPercent, cpu}}}`
+  - bytes and percents with one decimal
+- **Setting:** `memoryThreshold` (default 90, range 50–99).
+- **macOS:** falls back to `os.totalmem`/`freemem` and `ps -o rss,%cpu`, marked `approximate`. Untested.
+
+**Checked**
+- Here, the reading and `free` agree exactly: 81.2% (12.37 GB of 15.23 GB, plus 6.5 GB of swap in use). The owner's machine really is that full.
+- `pnpm test` adds a usage run (port 8796, 1 s samples):
+  - total memory equals `free -b`, and the percent is within 3 points
+  - `yes > /dev/null` in one group's terminal raises that group's CPU above half a core's share
+  - an idle group stays under a quarter of that, and memory and the per-terminal breakdown are present
+- `pnpm build` passes.
+
+### Notes for phase 6b
+- **Data:** `/api/state` already carries `usage` and `settings.memoryThreshold`, and the client polls it every 3 s (samples are every 5 s), so no new endpoint is needed.
+- **Memory indicator:** in the sidebar footer above Settings, showing a percent and a progress bar.
+  - The whole block turns red, with a warning icon, when `machine.percent > memoryThreshold`.
+  - Hovering shows used and total GB, and swap.
+  - It stays visible when the sidebar is collapsed (show a compact percent, or a small vertical bar).
+- **Per group:** small text under each group name, `mem 10% · cpu 4%`, hidden when collapsed. Hovering shows the per-terminal breakdown in GB. Show `cpu –` while it is `null`.
+- **Settings:** add "Memory alert" under a General section, using a stepper or number input from 50 to 99.

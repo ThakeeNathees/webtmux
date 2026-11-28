@@ -15,6 +15,7 @@ const DEFAULTS = Object.freeze({
   cursorStyle: 'block',
   cursorBlink: true,
   scrollback: 2000,
+  memoryThreshold: 90, // percent of machine memory; the indicator turns red above it
 });
 
 const THEMES = ['dark', 'light'];
@@ -63,6 +64,8 @@ const VALIDATE = {
   cursorBlink: (v) => (typeof v === 'boolean' ? { value: v } : { error: 'cursor blink must be true or false' }),
   scrollback: (v) => (Number.isInteger(v) && v >= 100 && v <= 100000
     ? { value: v } : { error: 'scrollback must be 100 to 100000 lines' }),
+  memoryThreshold: (v) => (Number.isInteger(v) && v >= 50 && v <= 99
+    ? { value: v } : { error: 'memory alert must be 50 to 99 percent' }),
 };
 
 const st = globalThis.__webTmuxSettings || (globalThis.__webTmuxSettings = { file: '', values: { ...DEFAULTS } });

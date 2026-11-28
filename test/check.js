@@ -66,10 +66,10 @@ function wipe(serverPort) {
   }
 }
 
-function boot(serverPort) {
+function boot(serverPort, extraEnv = {}) {
   const child = spawn(process.execPath, ['server.js'], {
     cwd: path.join(__dirname, '..'),
-    env: { ...process.env, PORT: String(serverPort) },
+    env: { ...process.env, ...extraEnv, PORT: String(serverPort) },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';
@@ -474,8 +474,50 @@ async function settingsCheck() {
   }
 }
 
+// Phase 6a: machine memory matches `free`, and a busy process shows up in its group's CPU.
+async function usageCheck() {
+  const serverPort = 8796;
+  wipe(serverPort);
+  const child = boot(serverPort, { WEB_TMUX_USAGE_MS: '1000' });
+  try {
+    await waitReady(child);
+    const c = await client(serverPort);
+    const busyGroup = (await c.call('POST', '/api/groups', { name: 'busy' })).body;
+    const idleGroup = (await c.call('POST', '/api/groups', { name: 'idle' })).body;
+
+    if (fs.existsSync('/proc/meminfo')) {
+      const usage = (await c.call('GET', '/api/usage')).body;
+      const [, total, , , , , available] = spawnSync('free', ['-b'], { encoding: 'utf8' }).stdout.split('\n')[1].split(/\s+/).map(Number);
+      const freePercent = ((total - available) / total) * 100;
+      assert.equal(usage.machine.total, total, 'total memory matches free');
+      assert.ok(Math.abs(usage.machine.percent - freePercent) < 3, `memory ${usage.machine.percent}% vs free ${freePercent.toFixed(1)}%`);
+    }
+
+    await shellRun(c.ws(busyGroup.session.id), c.wsHeaders, 'yes > /dev/null & echo Y_$((1+1))', 'Y_2');
+    // One busy core out of N is 100/N percent of the machine; wait for two samples after it started.
+    const cores = require('os').cpus().length;
+    let usage;
+    for (let i = 0; i < 12; i += 1) {
+      await wait(1000);
+      usage = (await c.call('GET', '/api/state')).body.usage;
+      if ((usage.groups[busyGroup.id]?.cpu || 0) > 50 / cores) break;
+    }
+    const busy = usage.groups[busyGroup.id];
+    const idle = usage.groups[idleGroup.id];
+    assert.ok(busy.cpu > 50 / cores, `busy group cpu ${busy.cpu}% (cores ${cores})`);
+    assert.ok(idle.cpu !== null && idle.cpu < busy.cpu / 4, `idle group cpu ${idle.cpu}%`);
+    assert.ok(busy.mem > 0 && busy.memPercent >= 0, 'group memory measured');
+    assert.ok(usage.sessions[busyGroup.session.id].cpu > 0, 'per-terminal breakdown');
+    await shellRun(c.ws(busyGroup.session.id), c.wsHeaders, 'kill %1; echo K_$((2+2))', 'K_4');
+  } finally {
+    await stop(child);
+    wipe(serverPort);
+  }
+}
+
 (async () => {
   try {
+    await usageCheck();
     await settingsCheck();
     await migrationCheck();
     await corruptStateCheck();
