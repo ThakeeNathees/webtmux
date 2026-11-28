@@ -31,11 +31,11 @@ async function status() {
   }
   const auth = await gh(['auth', 'status', '--hostname', 'github.com'], 8000);
   const text = `${auth.stdout}\n${auth.stderr}`;
-  const user = (text.match(/account (\S+)/) || text.match(/as (\S+)/) || [])[1] || null;
-  if (!auth.ok) {
-    return { installed: true, signedIn: false, message: 'gh is not signed in to github.com. Run gh auth login in a terminal.' };
-  }
-  return { installed: true, signedIn: true, user, version: (version.stdout.match(/gh version (\S+)/) || [])[1] || null };
+  // gh exits 1 when any account on the host is bad, even if the active one is logged in.
+  const user = (text.match(/Logged in to github\.com account (\S+)/) || text.match(/Logged in to github\.com as (\S+)/) || [])[1] || null;
+  const ver = (version.stdout.match(/gh version (\S+)/) || [])[1] || null;
+  if (user || auth.ok) return { installed: true, signedIn: true, user, version: ver };
+  return { installed: true, signedIn: false, message: 'gh is not signed in to github.com. Run gh auth login in a terminal.' };
 }
 
 function checkRepos(value) {

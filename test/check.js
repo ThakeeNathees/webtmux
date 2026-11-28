@@ -834,6 +834,19 @@ esac
   process.env.PATH = savedPath;
   assert.equal(missing.installed, false);
   assert.match(missing.message, /not installed/);
+  // A dead extra account makes `gh auth status` exit 1 while the active account is logged in.
+  const stale = fs.mkdtempSync(path.join(os.tmpdir(), 'web-tmux-fakegh-stale-'));
+  fs.writeFileSync(path.join(stale, 'gh'), `#!/bin/sh
+case "$1 $2" in
+  "--version "*) echo "gh version 9.9.9 (test)" ;;
+  "auth status") echo "  Logged in to github.com account active (keyring)" >&2; echo "  Failed to log in to github.com account stale" >&2; exit 1 ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+  process.env.PATH = `${stale}:${savedPath}`;
+  const partial = await github.status();
+  process.env.PATH = savedPath;
+  assert.deepEqual([partial.signedIn, partial.user], [true, 'active']);
   assert.equal(github.groupNameFor(7, title).length <= 40, true);
 
   const serverPort = 8799;

@@ -64,7 +64,6 @@ export default function TerminalApp() {
   const [state, setState] = useState({ groups: [], sessions: [] });
   const [current, setCurrent] = useState(null);
   const [note, setNote] = useState('');
-  const [termName, setTermName] = useState('');
   const [editing, setEditing] = useState(null); // group id (sidebar) or `header:<id>` being renamed
   const [removing, setRemoving] = useState(null); // { group, sessions | null while checking }
   const [closing, setClosing] = useState(null); // { session, running }
@@ -284,8 +283,7 @@ export default function TerminalApp() {
   ];
 
   const addTerminal = run(async () => {
-    const made = await api('/api/sessions', send('POST', { groupId: currentRef.current, name: termName }));
-    setTermName('');
+    const made = await api('/api/sessions', send('POST', { groupId: currentRef.current }));
     await load(currentRef.current);
     if (made.notice) setNote(made.notice);
   });
@@ -425,24 +423,10 @@ export default function TerminalApp() {
           {group?.dir && <span className="truncate font-mono text-[11px] text-muted-foreground">{group.dir}</span>}
           {note && <p className="truncate text-xs text-destructive" role="alert">{note}</p>}
           {group && (
-            <form
-              className="ml-auto flex items-center gap-1.5"
-              onSubmit={(ev) => { ev.preventDefault(); addTerminal(); }}
-            >
-              <Input
-                value={termName}
-                onChange={(ev) => setTermName(ev.target.value)}
-                placeholder="Name (optional)"
-                aria-label="Terminal name"
-                autoComplete="off"
-                maxLength={40}
-                className="h-7 w-40 text-xs"
-              />
-              <Button type="submit" size="sm" className="h-7 gap-1 px-2.5 text-xs">
-                <Plus className="size-3.5" />
-                Terminal
-              </Button>
-            </form>
+            <Button type="button" size="sm" className="ml-auto h-7 gap-1 px-2.5 text-xs" onClick={addTerminal}>
+              <Plus className="size-3.5" />
+              Terminal
+            </Button>
           )}
         </header>
         <TerminalArea

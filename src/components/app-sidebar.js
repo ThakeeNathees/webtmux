@@ -198,7 +198,6 @@ export default function AppSidebar({
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter>
-        <MemoryIndicator machine={usage?.machine} threshold={memoryThreshold ?? 90} />
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton isActive={githubOpen} tooltip="GitHub" onClick={onOpenGithub}>
@@ -213,6 +212,7 @@ export default function AppSidebar({
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
+        <MemoryIndicator machine={usage?.machine} threshold={memoryThreshold ?? 90} />
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>
