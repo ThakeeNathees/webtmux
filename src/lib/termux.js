@@ -163,7 +163,7 @@ function serverAlive(socketPath) {
 function save() {
   const data = JSON.stringify({
     version: 2,
-    groups: [...rt.groups.values()].map(({ id, name, dir, layout }) => ({ id, name, dir, layout })),
+    groups: [...rt.groups.values()].map(({ id, name, dir, layout, issue }) => ({ id, name, dir, layout, issue })),
     sessions: [...rt.sessions.values()].map(({ id, groupId, name }) => ({ id, groupId, name })),
   });
   fs.mkdirSync(path.dirname(rt.statePath), { recursive: true, mode: 0o700 });
@@ -194,6 +194,16 @@ function readState() {
   }
 }
 
+// The GitHub issue a group was made for: { repo: 'owner/name', number, url }.
+function cleanIssue(value) {
+  if (!value || typeof value !== 'object') return null;
+  const repo = String(value.repo || '');
+  const number = Number(value.number);
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || !Number.isInteger(number) || number < 1) return null;
+  const url = typeof value.url === 'string' && value.url.startsWith('https://') ? value.url.slice(0, 300) : null;
+  return { repo, number, url };
+}
+
 function cleanDir(value) {
   if (typeof value !== 'string' || !value || value.length > MAX_DIR) return null;
   return value;
@@ -221,7 +231,7 @@ function load() {
   for (const g of Array.isArray(data.groups) ? data.groups : []) {
     if (!g || !validId(g.id)) continue;
     rt.groups.set(g.id, {
-      id: g.id, name: label(g.name, 'group'), dir: cleanDir(g.dir), layout: cleanLayout(g.layout),
+      id: g.id, name: label(g.name, 'group'), dir: cleanDir(g.dir), layout: cleanLayout(g.layout), issue: cleanIssue(g.issue),
     });
   }
   const v1 = !data.version;
@@ -400,7 +410,15 @@ function lastHookEvents() {
 }
 
 function groupView(g) {
-  return { id: g.id, name: g.name, dir: g.dir, layout: g.layout };
+  return { id: g.id, name: g.name, dir: g.dir, layout: g.layout, issue: g.issue || null };
+}
+
+function groupForIssue(repo, number) {
+  const key = String(repo).toLowerCase();
+  for (const g of rt.groups.values()) {
+    if (g.issue && g.issue.repo.toLowerCase() === key && g.issue.number === number) return groupView(g);
+  }
+  return null;
 }
 
 function snapshot() {
@@ -436,7 +454,9 @@ function createGroup(name, opts = {}) {
     if (checked.error) return { status: 400, body: { error: checked.error } };
     dir = checked.dir;
   }
-  const group = { id: crypto.randomBytes(8).toString('hex'), name: label(name, '') || freeName('group'), dir, layout: null };
+  const group = {
+    id: crypto.randomBytes(8).toString('hex'), name: label(name, '') || freeName('group'), dir, layout: null, issue: cleanIssue(opts.issue),
+  };
   rt.groups.set(group.id, group);
   save();
   const body = groupView(group);
@@ -664,6 +684,6 @@ module.exports = {
   tmuxEnv, capture, hideStatus, boot, detachAll, getSession, endSession,
   snapshot, createGroup, updateGroup, setLayout, setGroupOrder, deleteGroup,
   createSession, updateSession, deleteSession, sessionRunning, groupRunning, detach,
-  ackSession, noteInput, lastHookEvents, sessionAlive,
+  ackSession, noteInput, lastHookEvents, sessionAlive, groupForIssue,
   socketPath: () => rt.socketPath,
 };

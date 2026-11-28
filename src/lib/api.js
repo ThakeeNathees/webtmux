@@ -4,6 +4,7 @@ const termux = require('./termux');
 const settings = require('./settings');
 const usage = require('./usage');
 const hooks = require('./hooks');
+const github = require('./github');
 
 const SMALL_BODY = 4 * 1024;
 const LAYOUT_BODY = termux.MAX_LAYOUT_BYTES + 1024;
@@ -80,6 +81,29 @@ const routes = [
   }],
   ['POST', /^\/api\/hooks\/(claude|cursor)\/install$/, ([agent]) => hooks.install(agent)],
   ['POST', /^\/api\/hooks\/(claude|cursor)\/remove$/, ([agent]) => hooks.remove(agent)],
+  ['GET', /^\/api\/github\/status$/, async () => ({ status: 200, body: await github.status() })],
+  ['GET', /^\/api\/github\/issues$/, async (_p, req) => {
+    const q = new URL(req.url, 'http://x').searchParams;
+    return github.issues(settings.getSettings().repos, q.get('repo'), q.get('search'));
+  }],
+  // A group to work on an issue: named from it, starting in the repo's directory. Opens the existing
+  // group if the issue already has one.
+  ['POST', /^\/api\/github\/issue-group$/, async (_p, req) => {
+    const body = await readBody(req);
+    const entry = github.findRepo(settings.getSettings().repos, body.repo);
+    const number = Number(body.number);
+    if (!entry) return { status: 404, body: { error: 'add this repository in Settings first' } };
+    if (!Number.isInteger(number) || number < 1) return { status: 400, body: { error: 'bad issue number' } };
+    const existing = termux.groupForIssue(entry.repo, number);
+    if (existing) return { status: 200, body: { ...existing, existing: true } };
+    const found = await github.issueTitle(entry.repo, number);
+    if (found.error) return { status: found.status, body: { error: found.error } };
+    const result = termux.createGroup(github.groupNameFor(number, found.issue.title), {
+      dir: entry.dir, issue: { repo: entry.repo, number, url: found.issue.url },
+    });
+    if (result.status === 201) result.body.existing = false;
+    return result;
+  }],
 ];
 
 async function handleApi(req, res) {

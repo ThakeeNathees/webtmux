@@ -1,6 +1,6 @@
 # UI redesign plan
 
-**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1–10 done and committed on 2026-11-29. Next: phase 11. Progress is the checklist under the table in section 7.
+**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1–11 done and committed on 2026-11-29. Next: phase 12. Progress is the checklist under the table in section 7.
 
 **Working agreement:** at the end of a phase the agent ticks its box in section 7, updates this status line, writes notes for the next phase in section 10, and commits the phase. Since 2026-11-29 the owner has asked the agent to commit each finished phase and carry on to the next, stopping only for real decisions. A new session starts by reading this file, sections 7 and 10 first.
 
@@ -332,7 +332,7 @@ The first-run screen's hook install is added in phase 10. The GitHub sidebar ent
 - [x] Phase 8: Palette, badge, shortcut editor, first run (notes in section 10)
 - [x] Phase 9: Agent hooks and status (notes in section 10)
 - [x] Phase 10: Status indicators UI (notes in section 10)
-- [ ] Phase 11: GitHub integration
+- [x] Phase 11: GitHub integration (notes in section 10)
 - [ ] Phase 12: GitHub page
 - [ ] Phase 13: Release
 - [ ] Phase 14: Key hint popup
@@ -899,3 +899,34 @@ Done in phase 1 (see below).
 - `GET /api/github/:owner/:repo/issues?search=` → `gh issue list -R owner/repo --state open --json number,title,labels,updatedAt,url --limit 100 [--search q]`, with a timeout. Never pass user input through a shell (spawn with an args array).
 - `POST /api/github/issue-group` `{repo, number}`: name `#123 title` cut to 40 characters, dir from the repo setting. If a group for that issue exists (store `issue: {repo, number}` on the group), return it instead.
 - Test with a fake `gh` script on PATH in tests, so no network or account is used.
+
+### Phase 11 results (2026-11-29)
+
+**Built** (`src/lib/github.js`)
+- **`gh` calls** use `execFile` with an argument array (never a shell), `GH_PROMPT_DISABLED=1`, a 15 s timeout and a 4 MB output cap. They are asynchronous, so the server isn't blocked.
+- **`GET /api/github/status`** returns `{installed, signedIn, user, version}`, with a clear message when `gh` is missing ("install it from https://cli.github.com…") or signed out ("run gh auth login…").
+- **Setting `repos`:** `[{repo: 'owner/name', dir}]`, up to 50. `https://github.com/owner/name(.git)` is accepted and normalized. The directory must be absolute or start with `~/`, and must exist. A repo listed twice (in any letter case) is refused.
+- **`GET /api/github/issues?repo=&search=`:** only for configured repos (404 otherwise). It runs `gh issue list --state open --limit 100 --json number,title,labels,updatedAt,url,author [--search q]` and returns `{repo, issues: [{number, title, url, updatedAt, author, labels: [{name, color}]}]}`. gh errors come back as 502 with gh's first line.
+- **`POST /api/github/issue-group {repo, number}`:**
+  - Looks up the title with `gh issue view`.
+  - Creates a group named `#N title` (cut with `…` to 40 characters) with the repo's directory as start directory, so its first terminal opens there.
+  - Stores `issue: {repo, number, url}` on the group, which persists and shows in `/api/state`.
+  - If the issue already has a group, returns it (`existing: true`) instead.
+
+**Checked**
+- `pnpm test` (port 8799, a fake `gh` first on PATH):
+  - status reports the user, and a missing `gh` gives the install message
+  - repo validation, including the URL form
+  - an issue list whose search text holds shell metacharacters reached `gh` as one argument, and no file was created
+  - an unconfigured repo returns 404
+  - an issue group was created with a name of 40 characters or fewer, the right directory and a terminal in the repo directory; a second request returned the same group
+- A read-only real `gh` call on a public repo (`cli/cli`) confirmed the JSON fields `number, title, labels[], updatedAt, url, author{login}`.
+- `pnpm build` passes.
+
+### Notes for phase 12 (GitHub page)
+- A sidebar entry "GitHub" above Settings opens a page in the main area, like Settings. Terminals stay mounted and hidden.
+- If `gh` is missing or signed out, show the message from `/api/github/status`.
+- If no repos are configured, show an empty state that links to Settings → Repositories. Add that section to Settings: a list of repo and directory rows with add, remove and save, showing the server's errors.
+- Repo picker (tabs or a select). Search box (debounced, about 300 ms). Issue rows with number, title, labels (GitHub colors), author and updated time, and an "Open on GitHub" link.
+- "Work on this" calls `issue-group`, switches to the group, and shows "already has a group" when `existing` is set. Mark issues that already have a group (match `group.issue`).
+- Add a palette action "GitHub issues".
