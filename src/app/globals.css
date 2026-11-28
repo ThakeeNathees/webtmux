@@ -228,6 +228,53 @@
 .wt-dock .dv-default-tab-action {
   display: none;
 }
+/* Mouse hit areas are 4px. Touch already gets a larger target, so only grow the pointer one. */
+@media (pointer: fine) {
+  .wt-dock .dv-resize-container .dv-resize-handle-top,
+  .wt-dock .dv-resize-container .dv-resize-handle-bottom {
+    height: 14px;
+    width: calc(100% - 30px);
+    left: 15px;
+  }
+  .wt-dock .dv-resize-container .dv-resize-handle-top { top: -7px; }
+  .wt-dock .dv-resize-container .dv-resize-handle-bottom { bottom: -7px; }
+  .wt-dock .dv-resize-container .dv-resize-handle-left,
+  .wt-dock .dv-resize-container .dv-resize-handle-right {
+    width: 14px;
+    height: calc(100% - 30px);
+    top: 15px;
+  }
+  .wt-dock .dv-resize-container .dv-resize-handle-left { left: -7px; }
+  .wt-dock .dv-resize-container .dv-resize-handle-right { right: -7px; }
+  .wt-dock .dv-resize-container .dv-resize-handle-topleft,
+  .wt-dock .dv-resize-container .dv-resize-handle-topright,
+  .wt-dock .dv-resize-container .dv-resize-handle-bottomleft,
+  .wt-dock .dv-resize-container .dv-resize-handle-bottomright {
+    width: 22px;
+    height: 22px;
+  }
+  .wt-dock .dv-resize-container .dv-resize-handle-topleft { top: -7px; left: -7px; }
+  .wt-dock .dv-resize-container .dv-resize-handle-topright { top: -7px; right: -7px; }
+  .wt-dock .dv-resize-container .dv-resize-handle-bottomleft { bottom: -7px; left: -7px; }
+  .wt-dock .dv-resize-container .dv-resize-handle-bottomright { bottom: -7px; right: -7px; }
+  /* Splitter between docked windows: the line stays 4px. */
+  .wt-dock .dv-split-view-container .dv-sash-container > .dv-sash:not(.dv-disabled)::before {
+    content: "";
+    position: absolute;
+  }
+  .wt-dock .dv-split-view-container.dv-horizontal > .dv-sash-container > .dv-sash:not(.dv-disabled)::before {
+    top: 0;
+    bottom: 0;
+    left: -6px;
+    right: -6px;
+  }
+  .wt-dock .dv-split-view-container.dv-vertical > .dv-sash-container > .dv-sash:not(.dv-disabled)::before {
+    left: 0;
+    right: 0;
+    top: -6px;
+    bottom: -6px;
+  }
+}
 
 /* xterm fills its window; the WebGL canvas sits inside .xterm-screen. */
 .xterm {
