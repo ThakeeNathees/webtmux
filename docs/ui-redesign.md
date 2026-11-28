@@ -1,6 +1,6 @@
 # UI redesign plan
 
-**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1–12 done and committed on 2026-11-29. Next: phase 13. Progress is the checklist under the table in section 7.
+**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1–13 done and committed on 2026-11-29, except choosing the project license (owner). Next: phase 14. Progress is the checklist under the table in section 7.
 
 **Working agreement:** at the end of a phase the agent ticks its box in section 7, updates this status line, writes notes for the next phase in section 10, and commits the phase. Since 2026-11-29 the owner has asked the agent to commit each finished phase and carry on to the next, stopping only for real decisions. A new session starts by reading this file, sections 7 and 10 first.
 
@@ -334,7 +334,7 @@ The first-run screen's hook install is added in phase 10. The GitHub sidebar ent
 - [x] Phase 10: Status indicators UI (notes in section 10)
 - [x] Phase 11: GitHub integration (notes in section 10)
 - [x] Phase 12: GitHub page (notes in section 10)
-- [ ] Phase 13: Release
+- [x] Phase 13: Release (notes in section 10; project license still to be chosen by the owner)
 - [ ] Phase 14: Key hint popup
 
 ### Later
@@ -960,3 +960,27 @@ Done in phase 1 (see below).
 - **License check:** list the dependency licenses (`pnpm licenses list`). Choose the project license with the owner; `package.json` says ISC today. Ask before changing it.
 - **Screenshots:** take them from a copy server with demo groups, saved under `docs/`.
 - Mention the open phase 0 keyboard checks (`Ctrl+;` on other systems, `Ctrl+W`) as known issues.
+
+### Phase 13 results (2026-11-29)
+
+**Built**
+- **`README.md`:** what it is; features; requirements (Linux tested, macOS untested; Node 22, pnpm 9+, tmux 3.2+; optional `gh`, Claude Code and Cursor); install and run; development and the test-suite caveat; usage with the leader key table; agent hooks (what changes, what doesn't, what the script does, removing); file locations; security; known issues; licenses.
+- **Screenshots** in `docs/screenshots/`: `workspace.jpg`, `palette.jpg` and `github-light.jpg`. They were taken from a production build on a copy, with demo groups, a neutral shell prompt (no user or host name), a fake `gh` and temp state.
+- **License check** (`pnpm licenses list --prod`): MIT, Apache-2.0, ISC, BSD-3-Clause and 0BSD, plus:
+  - JetBrains Mono: OFL-1.1, bundled as an npm font package
+  - caniuse-lite: CC-BY-4.0, build-time data
+  - `@img/sharp-libvips-linux-x64`: LGPL-3.0-or-later, a prebuilt binary that Next's optional `sharp` pulls in; not bundled into the app
+
+  None blocks open sourcing.
+- **Project license:** not chosen. `package.json` still says ISC, and the README says "Not chosen yet". This is the owner's call.
+
+**Fixed along the way:** long group names ran under the status dot and count in the sidebar. The menu button now gets extra right padding when the group menu is there (`group-has-data-[sidebar=menu-action]/menu-item:pr-16`).
+
+**Checked:** a fresh copy without `node_modules` or `.next`, following the README (`pnpm install`, `pnpm build`, `PORT=8794 pnpm start`, with XDG dirs pointed at temp): the page returned 200, creating a group gave a terminal that echoed commands, and state went to the XDG state dir. `pnpm test` and `pnpm build` pass.
+
+### Notes for phase 14 (key hint popup)
+- After the leader, a popup in the bottom right lists the current bindings (read from settings and defaults, so custom keys show), grouped like the table in section 4.
+- It replaces the waiting badge, opens as soon as the leader is pressed, and stays until a key or Esc. The 1 s timeout doesn't apply while it is shown: pass a config flag to `createLeader`, such as `timeout: false`.
+- It sets `pointer-events-none`, takes no focus, and doesn't resize the terminals.
+- Setting `keyHints` (default on): off brings back the badge and timeout. Put it in Settings → Shortcuts.
+- In repeat mode, show a small "h j k l" hint or keep the badge.

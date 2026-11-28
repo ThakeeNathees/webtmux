@@ -137,7 +137,7 @@ export default function AppSidebar({
                           if (active && !collapsed && !settingsOpen && !githubOpen) onEdit(g.id);
                           else onSelect(g.id);
                         }}
-                        className="relative h-auto min-h-8 py-1.5 data-[active=true]:before:absolute data-[active=true]:before:inset-y-1.5 data-[active=true]:before:left-0 data-[active=true]:before:w-0.5 data-[active=true]:before:rounded-full data-[active=true]:before:bg-primary"
+                        className="relative h-auto min-h-8 py-1.5 group-has-data-[sidebar=menu-action]/menu-item:pr-16 data-[active=true]:before:absolute data-[active=true]:before:inset-y-1.5 data-[active=true]:before:left-0 data-[active=true]:before:w-0.5 data-[active=true]:before:rounded-full data-[active=true]:before:bg-primary"
                       >
                         <span className="relative">
                           <Initial name={g.name} />
