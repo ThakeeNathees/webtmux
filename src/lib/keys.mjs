@@ -43,16 +43,17 @@ export function createLeader({ config, onAction, onState = () => {}, setTimer = 
     const leader = parseLeader(c.leader || DEFAULT_LEADER) || parseLeader(DEFAULT_LEADER);
     const bindings = { ...DEFAULT_BINDINGS, ...(c.bindings || {}) };
     const byKey = new Map(Object.entries(bindings).map(([action, key]) => [key, action]));
-    return { leader, byKey, repeat: c.repeat !== false };
+    // With the key hint popup open, waiting for the key has no time limit.
+    return { leader, byKey, repeat: c.repeat !== false, timeout: c.timeout === false ? 0 : LEADER_TIMEOUT_MS };
   };
 
   function handle(e) {
     if (e.isComposing) return 'pass';
-    const { leader, byKey, repeat } = resolve();
+    const { leader, byKey, repeat, timeout } = resolve();
 
     if (state === 'idle') {
       if (!matchesLeader(e, leader)) return 'pass';
-      set('leader', LEADER_TIMEOUT_MS);
+      set('leader', timeout);
       return 'consume';
     }
 

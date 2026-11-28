@@ -22,6 +22,7 @@ const DEFAULTS = Object.freeze({
   bindings: Object.freeze({}), // overrides of keyDefaults.DEFAULT_BINDINGS, { action: key }
   focusRepeat: true, // leader l l: focus moves repeat for a moment without the leader
   repos: Object.freeze([]), // GitHub repositories and their local directories: [{ repo: 'owner/name', dir }]
+  keyHints: true, // after the leader, a popup lists the keys (off: a small badge and a 1 s timeout)
 });
 
 const THEMES = ['dark', 'light'];
@@ -77,6 +78,7 @@ const VALIDATE = {
   bindings: (v) => keyDefaults.checkBindings(v),
   focusRepeat: (v) => (typeof v === 'boolean' ? { value: v } : { error: 'focus repeat must be true or false' }),
   repos: (v) => github.checkRepos(v),
+  keyHints: (v) => (typeof v === 'boolean' ? { value: v } : { error: 'key hints must be true or false' }),
 };
 
 const st = globalThis.__webTmuxSettings || (globalThis.__webTmuxSettings = { file: '', values: { ...DEFAULTS } });

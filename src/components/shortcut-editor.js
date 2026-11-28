@@ -104,6 +104,14 @@ export default function ShortcutEditor({ settings, save, errors }) {
 
       <div className="flex items-center justify-between gap-6 px-5 py-3.5">
         <div>
+          <div className="text-sm font-medium">Key hint popup</div>
+          <p className="mt-0.5 text-xs text-muted-foreground">After the leader, list the keys until you press one. Off: a small badge, and the leader times out after a second.</p>
+        </div>
+        <Switch checked={settings.keyHints !== false} onCheckedChange={(v) => save('keyHints', v)} aria-label="Key hint popup" />
+      </div>
+
+      <div className="flex items-center justify-between gap-6 px-5 py-3.5">
+        <div>
           <div className="text-sm font-medium">Repeat focus moves</div>
           <p className="mt-0.5 text-xs text-muted-foreground">After a focus move, h j k l keep moving for a moment without the leader.</p>
         </div>

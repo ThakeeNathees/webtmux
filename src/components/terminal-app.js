@@ -8,6 +8,7 @@ import InlineEdit from './inline-edit';
 import SettingsPage from './settings-page';
 import CommandPalette from './command-palette';
 import GitHubPage from './github-page';
+import KeyHints from './key-hints';
 import keyDefaults from '@/lib/key-defaults';
 import { createLeader } from '@/lib/keys.mjs';
 import { focusDirection, moveDirection, toggleMaximize } from '@/lib/dock-nav';
@@ -191,7 +192,9 @@ export default function TerminalApp() {
     const leader = createLeader({
       config: () => {
         const p = prefsRef.current;
-        return p ? { leader: p.leader, bindings: p.bindings, repeat: p.focusRepeat } : {};
+        // The key hint popup stays until a key or Esc, so the leader has no timeout while hints are on.
+        const hints = !p || p.keyHints !== false;
+        return { leader: p?.leader, bindings: p?.bindings, repeat: p?.focusRepeat, timeout: hints ? false : undefined };
       },
       onAction: (action) => {
         // The dock may be gone (empty group, Settings open); a failed action must not break typing.
@@ -479,8 +482,10 @@ export default function TerminalApp() {
         onWindow={goToWindow}
       />
 
-      {/* Waiting for the key after the leader. Floats over the terminals without taking focus. */}
-      {leaderState !== 'idle' && (
+      {/* Waiting for the key after the leader: the key hint popup, or a small badge when hints are off
+          (and in repeat mode). Both float over the terminals without taking focus. */}
+      {leaderState === 'leader' && prefs?.keyHints !== false && <KeyHints leader={prefs?.leader} bindings={prefs?.bindings} />}
+      {leaderState !== 'idle' && !(leaderState === 'leader' && prefs?.keyHints !== false) && (
         <div className="pointer-events-none fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-full border bg-popover/95 px-3 py-1.5 font-mono text-xs text-popover-foreground shadow-lg backdrop-blur animate-in fade-in-0 zoom-in-95">
           <span className="size-1.5 animate-pulse rounded-full bg-primary" />
           {leaderState === 'leader' ? `${keyDefaults.leaderLabel(prefs?.leader)} …` : 'h j k l to keep moving'}

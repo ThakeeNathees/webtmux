@@ -450,8 +450,9 @@ async function settingsCheck() {
     const cwd3 = tmux(paths.socket, ['display', '-p', '-t', fellBack.id, '#{pane_current_path}']).stdout.trim();
     assert.equal(fs.realpathSync(cwd3), fs.realpathSync(startDir));
 
-    const keys = (await c.call('PATCH', '/api/settings', { leader: 'Alt+KeyA', bindings: { close: 'x' }, focusRepeat: false })).body.settings;
-    assert.deepEqual([keys.leader, keys.bindings, keys.focusRepeat], ['Alt+KeyA', { close: 'x' }, false]);
+    const keys = (await c.call('PATCH', '/api/settings', { leader: 'Alt+KeyA', bindings: { close: 'x' }, focusRepeat: false, keyHints: false })).body.settings;
+    assert.deepEqual([keys.leader, keys.bindings, keys.focusRepeat, keys.keyHints], ['Alt+KeyA', { close: 'x' }, false, false]);
+    assert.equal((await c.call('PATCH', '/api/settings', { keyHints: 'yes' })).status, 400);
     // null resets one key to its default.
     assert.equal((await c.call('PATCH', '/api/settings', { cursorBlink: null })).body.settings.cursorBlink, true);
 
@@ -589,6 +590,14 @@ async function leaderCheck() {
   assert.equal(m.handle(ev('n', 'KeyN')), 'consume');
   assert.equal(m.handle(ev('n', 'KeyN')), 'pass', 'no repeat');
   assert.deepEqual(actions.splice(0), ['focusRight']);
+  // With the key hint popup on, the leader waits without a timeout.
+  timerFn = null;
+  config = { timeout: false };
+  m.handle(LEADER);
+  assert.equal(m.state(), 'leader');
+  assert.equal(timerFn, null, 'no timeout while hints are shown');
+  assert.equal(m.handle(ev('z', 'KeyZ')), 'consume');
+  assert.deepEqual(actions.splice(0), ['maximize']);
   // Composition (IME) is never intercepted.
   config = {};
   assert.equal(m.handle({ ...LEADER, isComposing: true }), 'pass');

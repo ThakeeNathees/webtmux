@@ -1,6 +1,6 @@
 # UI redesign plan
 
-**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1–13 done and committed on 2026-11-29, except choosing the project license (owner). Next: phase 14. Progress is the checklist under the table in section 7.
+**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. All phases (1–14) done and committed on 2026-11-29. Open with the owner: the project license (phase 13) and the phase 0 keyboard checks (section 10). Progress is the checklist under the table in section 7.
 
 **Working agreement:** at the end of a phase the agent ticks its box in section 7, updates this status line, writes notes for the next phase in section 10, and commits the phase. Since 2026-11-29 the owner has asked the agent to commit each finished phase and carry on to the next, stopping only for real decisions. A new session starts by reading this file, sections 7 and 10 first.
 
@@ -335,7 +335,7 @@ The first-run screen's hook install is added in phase 10. The GitHub sidebar ent
 - [x] Phase 11: GitHub integration (notes in section 10)
 - [x] Phase 12: GitHub page (notes in section 10)
 - [x] Phase 13: Release (notes in section 10; project license still to be chosen by the owner)
-- [ ] Phase 14: Key hint popup
+- [x] Phase 14: Key hint popup (notes in section 10)
 
 ### Later
 - Handoff between agents (coder to reviewer): parked. **[Decided]**
@@ -984,3 +984,29 @@ Done in phase 1 (see below).
 - It sets `pointer-events-none`, takes no focus, and doesn't resize the terminals.
 - Setting `keyHints` (default on): off brings back the badge and timeout. Put it in Settings → Shortcuts.
 - In repeat mode, show a small "h j k l" hint or keep the badge.
+
+### Phase 14 results (2026-11-29)
+
+**Built**
+- **`src/components/key-hints.js`:** after the leader, a bottom-right popup lists the keys, built from the current bindings so custom keys show. Rows: `h j k l` move focus, `H J K L` move window, `1-9` jump to group (listed one by one if rebound), `c` new terminal, `v / s` split, `q` close, `z` maximize, `:` palette. Plus the leader itself and "Esc to cancel". It sets `pointer-events-none` and `role="status"`, takes no focus, and doesn't change the layout.
+- **The leader has no timeout while the popup is shown** (`createLeader` config `timeout: false`). It stays until a key or Esc.
+- **Setting `keyHints`** (default on), with a switch in Settings → Shortcuts. Off brings back the small badge and the 1 s timeout. Repeat mode keeps the small "h j k l to keep moving" badge.
+
+**Checked** on the copy:
+- the popup opened after the leader and was still open after 2 s, showing a custom binding (`n` for focus right)
+- pressing `n` moved focus and closed it
+- with `keyHints` off, the badge showed instead, and the leader timed out after about 1 s
+- `pnpm test` adds the no-timeout case and the `keyHints` setting validation
+- `pnpm build` passes
+
+## 11. Where things stand (2026-11-29)
+
+Every phase in section 7 is built, tested and committed on `nextjs-migration`. Left for the owner:
+- **Restart the server on :8787** to run the new code. Existing sessions stay on the old socket until a reboot (phase 3).
+- **Project license** (phase 13). `package.json` says ISC, and the README says "Not chosen yet".
+- **Phase 0 keyboard checks** with real keypresses (section 10): `Ctrl+;`, `Ctrl+W`, and a non-US layout.
+- **Agent hooks** are not installed in the real Claude Code and Cursor files; install them from Settings → Agent hooks when wanted.
+- **Later ideas** (section 7, "Later"): handoff between agents, notifications and sounds, more themes, PR and repo status, launch presets. Also the small gaps noted in the phase results:
+  - focus doesn't return to the terminal after renaming a window
+  - one app-wide "Opened elsewhere" banner instead of one per window
+  - keeping every group mounted to avoid reattaching on group switch (section 8)
