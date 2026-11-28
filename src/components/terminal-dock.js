@@ -120,11 +120,12 @@ function GroupActions({ api, containerApi, group }) {
 const titleOf = (s) => s.title ?? s.name ?? 'shell';
 
 // Starting arrangement: columns first, then rows (1 → [a], 2 → [a|b], 3 → [a|b / c], …).
-function addPanel(api, session, index, ids) {
+// A new terminal goes next to the active window: `placement` is 'right' (default), 'below' or 'within' (a tab).
+function addPanel(api, session, index, ids, placement = 'right') {
   const base = { id: session.id, component: 'terminal', title: titleOf(session), params: { sessionId: session.id } };
   if (index === undefined) {
     const ref = api.activePanel;
-    return api.addPanel(ref ? { ...base, position: { referencePanel: ref.id, direction: 'right' } } : base);
+    return api.addPanel(ref ? { ...base, position: { referencePanel: ref.id, direction: placement } } : base);
   }
   if (index === 0) return api.addPanel(base);
   if (index === 1) return api.addPanel({ ...base, position: { referencePanel: ids[0], direction: 'right' } });
@@ -132,21 +133,24 @@ function addPanel(api, session, index, ids) {
 }
 
 // Makes the panels match the group's sessions: adds new ones, removes gone ones, updates titles.
-function sync(api, panes) {
+function sync(api, panes, placementRef) {
   const wanted = new Map(panes.map((s) => [s.id, s]));
   for (const panel of [...api.panels]) {
     if (!wanted.has(panel.id)) api.removePanel(panel);
   }
   for (const s of panes) {
     const panel = api.getPanel(s.id);
-    if (!panel) addPanel(api, s);
+    if (!panel) {
+      addPanel(api, s, undefined, undefined, placementRef?.current || 'right');
+      if (placementRef) placementRef.current = null;
+    }
     else if (panel.title !== titleOf(s)) panel.api.setTitle(titleOf(s));
   }
 }
 
 const components = { terminal: TerminalPanel };
 
-export default function TerminalDock({ group, sessions, onClose, onExit, onRename, onLayout, options }) {
+export default function TerminalDock({ group, sessions, onClose, onExit, onRename, onLayout, options, onApi, placementRef }) {
   const apiRef = useRef(null);
   const panes = sessions.filter((s) => s.groupId === group.id);
   const ctx = { sessions: new Map(panes.map((s) => [s.id, s])), onClose, onExit, onRename, options };
@@ -155,7 +159,7 @@ export default function TerminalDock({ group, sessions, onClose, onExit, onRenam
   const key = panes.map((s) => `${s.id}:${titleOf(s)}`).join(',');
 
   useEffect(() => {
-    if (apiRef.current) sync(apiRef.current, panes);
+    if (apiRef.current) sync(apiRef.current, panes, placementRef);
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Don't clear apiRef here: StrictMode runs this cleanup once right after mount, while the dock lives on.
@@ -175,6 +179,7 @@ export default function TerminalDock({ group, sessions, onClose, onExit, onRenam
           singleTabMode="default"
           onReady={({ api }) => {
             apiRef.current = api;
+            onApi?.(api);
             // This page's last arrangement first (newest), else the one saved on the server.
             const saved = layouts.get(group.id) || group.layout;
             if (saved) {

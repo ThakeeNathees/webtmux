@@ -408,7 +408,8 @@ async function settingsCheck() {
     // Validation: bad values and unknown keys are refused, and nothing is half-applied.
     for (const bad of [{ fontSize: 99 }, { fontSize: '14' }, { cursorStyle: 'beam' }, { scrollback: 5 },
       { startDir: 'relative' }, { startDir: '/no/such/web-tmux' }, { shell: '/no/such/shell' }, { shell: 'bash' },
-      { theme: 'neon' }, { cursorBlink: 'yes' }, { nope: 1 }]) {
+      { theme: 'neon' }, { cursorBlink: 'yes' }, { nope: 1 }, { leader: 'KeyA' }, { bindings: { close: 'h' } },
+      { focusRepeat: 1 }]) {
       const r = await c.call('PATCH', '/api/settings', bad);
       assert.equal(r.status, 400, `accepted ${JSON.stringify(bad)}`);
     }
@@ -443,6 +444,8 @@ async function settingsCheck() {
     const cwd3 = tmux(paths.socket, ['display', '-p', '-t', fellBack.id, '#{pane_current_path}']).stdout.trim();
     assert.equal(fs.realpathSync(cwd3), fs.realpathSync(startDir));
 
+    const keys = (await c.call('PATCH', '/api/settings', { leader: 'Alt+KeyA', bindings: { close: 'x' }, focusRepeat: false })).body.settings;
+    assert.deepEqual([keys.leader, keys.bindings, keys.focusRepeat], ['Alt+KeyA', { close: 'x' }, false]);
     // null resets one key to its default.
     assert.equal((await c.call('PATCH', '/api/settings', { cursorBlink: null })).body.settings.cursorBlink, true);
 
@@ -515,8 +518,92 @@ async function usageCheck() {
   }
 }
 
+// Phase 7: the leader key state machine, with fake events and a fake timer.
+async function leaderCheck() {
+  const { createLeader } = await import('../src/lib/keys.mjs');
+  const keyDefaults = require('../src/lib/key-defaults');
+  let timerFn = null;
+  const actions = [];
+  const states = [];
+  let config = {};
+  const m = createLeader({
+    config: () => config,
+    onAction: (a) => actions.push(a),
+    onState: (st) => states.push(st),
+    setTimer: (fn) => { timerFn = fn; return 1; },
+    clearTimer: () => { timerFn = null; },
+  });
+  const ev = (key, code, mods = {}) => ({
+    key, code, ctrlKey: !!mods.ctrl, shiftKey: !!mods.shift, altKey: !!mods.alt, metaKey: !!mods.meta,
+  });
+  const LEADER = ev(';', 'Semicolon', { ctrl: true });
+
+  // Ordinary typing passes, including Ctrl+; lookalikes with other modifiers.
+  assert.equal(m.handle(ev('l', 'KeyL')), 'pass');
+  assert.equal(m.handle(ev(':', 'Semicolon', { shift: true })), 'pass');
+  // leader l → focus right, then repeat: l again within the window → focus right again.
+  assert.equal(m.handle(LEADER), 'consume');
+  assert.equal(m.state(), 'leader');
+  assert.equal(m.handle(ev('Control', 'ControlLeft', { ctrl: true })), 'consume', 'modifier alone waits');
+  assert.equal(m.handle(ev('l', 'KeyL')), 'consume');
+  assert.equal(m.handle(ev('l', 'KeyL')), 'consume');
+  assert.deepEqual(actions.splice(0), ['focusRight', 'focusRight']);
+  // A non-focus key ends the repeat and is typed normally.
+  assert.equal(m.handle(ev('x', 'KeyX')), 'pass');
+  assert.equal(m.state(), 'idle');
+  // Ctrl still held on the second key counts the same.
+  m.handle(LEADER);
+  assert.equal(m.handle(ev('h', 'KeyH', { ctrl: true })), 'consume');
+  assert.deepEqual(actions.splice(0), ['focusLeft']);
+  timerFn && timerFn();
+  // Shift gives the move actions; digits jump to groups; ':' is the palette.
+  m.handle(LEADER); m.handle(ev('L', 'KeyL', { shift: true }));
+  m.handle(LEADER); m.handle(ev('3', 'Digit3'));
+  m.handle(LEADER); m.handle(ev(':', 'Semicolon', { shift: true }));
+  assert.deepEqual(actions.splice(0), ['moveRight', 'group3', 'palette']);
+  // Leader twice passes the second one on; Esc and unknown keys cancel without typing.
+  m.handle(LEADER);
+  assert.equal(m.handle(LEADER), 'pass');
+  assert.equal(m.state(), 'idle');
+  m.handle(LEADER);
+  assert.equal(m.handle(ev('Escape', 'Escape')), 'consume');
+  m.handle(LEADER);
+  assert.equal(m.handle(ev('y', 'KeyY')), 'consume');
+  assert.deepEqual(actions.splice(0), []);
+  // Timeout cancels.
+  m.handle(LEADER);
+  assert.ok(timerFn, 'timeout armed');
+  timerFn();
+  assert.equal(m.state(), 'idle');
+  assert.equal(m.handle(ev('l', 'KeyL')), 'pass');
+  // Custom leader and bindings, repeat off.
+  config = { leader: 'Alt+KeyA', bindings: { focusRight: 'n' }, repeat: false };
+  assert.equal(m.handle(LEADER), 'pass', 'old leader no longer special');
+  assert.equal(m.handle(ev('a', 'KeyA', { alt: true })), 'consume');
+  assert.equal(m.handle(ev('n', 'KeyN')), 'consume');
+  assert.equal(m.handle(ev('n', 'KeyN')), 'pass', 'no repeat');
+  assert.deepEqual(actions.splice(0), ['focusRight']);
+  // Composition (IME) is never intercepted.
+  config = {};
+  assert.equal(m.handle({ ...LEADER, isComposing: true }), 'pass');
+
+  // Settings validation helpers.
+  assert.ok(keyDefaults.parseLeader('Ctrl+Semicolon'));
+  assert.ok(keyDefaults.parseLeader('Ctrl+Shift+KeyB'));
+  assert.equal(keyDefaults.parseLeader('Semicolon'), null, 'needs Ctrl, Alt or Meta');
+  assert.equal(keyDefaults.parseLeader('Shift+KeyA'), null);
+  assert.equal(keyDefaults.parseLeader('Ctrl+Ctrl+KeyA'), null);
+  assert.equal(keyDefaults.parseLeader('Ctrl+Bogus'), null);
+  assert.deepEqual(keyDefaults.checkBindings({ focusRight: 'n' }).value, { focusRight: 'n' });
+  assert.match(keyDefaults.checkBindings({ focusRight: 'h' }).error, /used by both/);
+  assert.match(keyDefaults.checkBindings({ nope: 'x' }).error, /unknown action/);
+  assert.match(keyDefaults.checkBindings({ close: 'ab' }).error, /single key/);
+  assert.deepEqual(keyDefaults.checkBindings({ close: 'q' }).value, {}, 'defaults are not stored');
+}
+
 (async () => {
   try {
+    await leaderCheck();
     await usageCheck();
     await settingsCheck();
     await migrationCheck();

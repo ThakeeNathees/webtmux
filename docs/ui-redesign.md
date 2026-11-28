@@ -1,6 +1,6 @@
 # UI redesign plan
 
-**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1–6b done and committed on 2026-11-29. Next: phase 7. Progress is the checklist under the table in section 7.
+**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1–7 done and committed on 2026-11-29. Next: phase 8. Progress is the checklist under the table in section 7.
 
 **Working agreement:** at the end of a phase the agent ticks its box in section 7, updates this status line, writes notes for the next phase in section 10, and commits the phase. Since 2026-11-29 the owner has asked the agent to commit each finished phase and carry on to the next, stopping only for real decisions. A new session starts by reading this file, sections 7 and 10 first.
 
@@ -327,7 +327,7 @@ The first-run screen's hook install is added in phase 10. The GitHub sidebar ent
 - [x] Phase 6: Settings page and themes (notes in section 10)
 - [x] Phase 6a: Memory and CPU readings (notes in section 10)
 - [x] Phase 6b: Memory indicator UI (notes in section 10)
-- [ ] Phase 7: Leader key and bindings
+- [x] Phase 7: Leader key and bindings (notes in section 10)
 - [ ] Phase 8: Palette, badge, shortcut editor, first run
 - [ ] Phase 9: Agent hooks and status
 - [ ] Phase 10: Status indicators UI
@@ -717,3 +717,46 @@ Done in phase 1 (see below).
 - **Settings:** `leader` (default `Ctrl+Semicolon`), `bindings` (`{action: key}`), and `focusRepeat` (default on, about 600 ms). Validate: no duplicate keys, and only known actions.
 - **Phase 7 has no waiting badge;** that comes in phase 8. Keep a small `data-leader` attribute on `<html>` so phase 8 can show it, and so tests can check it.
 - **Tests:** unit-test the state machine (`src/lib/keys.js`) under node with fake events: leader then `l`, leader then `Ctrl+l`, leader twice, timeout, Esc, unknown key. Then check in the browser that typing in vim (in the copy) is unaffected.
+
+### Phase 7 results (2026-11-29)
+
+**Built**
+- **`src/lib/key-defaults.js`** (CommonJS, shared with the server):
+  - the action list with default keys and labels
+  - `parseLeader("Ctrl+Semicolon")`: modifiers plus a `KeyboardEvent.code`; Ctrl, Alt or Meta is required
+  - `checkBindings()`: known actions, single keys, no duplicates after merging with the defaults; keys equal to their default are not stored
+- **`src/lib/keys.mjs`**, the state machine (idle → leader → idle, with a repeat state for focus moves):
+  - The leader is matched on `code`, the next key on `key`, so Ctrl held on the second key counts the same.
+  - Modifier-only keydowns wait.
+  - The leader twice passes the second one on; Esc and unknown keys cancel and type nothing.
+  - The timeout is 1 s; repeat lasts 600 ms (`leader l l`).
+  - During IME composition it never intercepts.
+  - Named `.mjs` so Node doesn't warn about module type when tests import it.
+- **One key listener** on `window` in the capture phase (`terminal-app.js`). It sees keys before xterm's textarea. For the leader and the key after it, it calls `preventDefault()` and `stopImmediatePropagation()`; every other key reaches the terminal untouched. It works whatever has focus.
+- **`<html data-leader="leader|repeat">`** while waiting, for phase 8's badge.
+- **Actions** (`src/lib/dock-nav.js`):
+  - Focus by direction picks the nearest visible group by screen position, then `setActive()`, which focuses its terminal.
+  - Move puts the window beside its neighbor in that direction, or at that edge of the layout.
+  - `1`–`9` jump to a group; `c`, `v` and `s` add a terminal as a tab, to the right, or below (through `placementRef`).
+  - `q` closes with the same running check, `z` maximizes or restores, and `:` does nothing until phase 8.
+  - Actions are wrapped in try/catch, so a stale dock can't break typing.
+- **Settings:**
+  - `leader` (default `Ctrl+Semicolon`).
+  - `bindings` (overrides only). A PATCH replaces the whole override map.
+  - `focusRepeat` (default true).
+
+**Checked**
+- In Chrome on the copy, with automated keypresses (these skip browser shortcuts and the input method, so this checks the app logic; the real-keypress check of `Ctrl+;` is still the owner's phase 0 item):
+  - `l`/`h` moved focus and keyboard focus between windows; `s` split below; `k` focused up
+  - `2`/`1` switched groups; `z` maximized and restored; `c` added a tab; `L` moved the window right
+  - an unknown key (`x`) and Esc after the leader typed nothing
+  - in vim insert mode, `hjkl HJKL :q;` typed through untouched, and Ctrl+W reached vim
+- `pnpm test` unit-tests the state machine (repeat, Ctrl held, Shift for moves, digits, palette, leader twice, Esc, unknown key, timeout, custom leader and bindings, repeat off, IME) and the leader and bindings validation, through the settings API too.
+- `pnpm build` passes.
+
+### Notes for phase 8
+- **Command palette** (`:` after the leader): use shadcn `command` (cmdk) in a dialog. List groups, every window (`group › title`) and actions (new group, new terminal, Settings, the theme, toggling the sidebar). Lists accept Ctrl+J and Ctrl+K. Wire the `palette` action in `actionsRef`.
+- **Waiting badge:** read `document.documentElement.dataset.leader`, or better, add a small React state through `onState`. Show a bottom-right pill such as "Ctrl+; …" while waiting, with a different look in repeat.
+- **Shortcut editor** in Settings: change the leader by recording a combination (convert `KeyboardEvent` to `Ctrl+Semicolon` format), and one row per action, each recording one key. Warn on duplicates before saving; the server refuses them too. Offer reset per action and reset all, plus the focus-repeat switch.
+  - While recording, the leader listener must not react. Check `e.target.closest('[data-key-recorder]')`, or pause it through a ref.
+- **First-run screen:** when there are no groups, a "Create your first group" panel. Hook install joins it in phase 10.

@@ -6,6 +6,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const keyDefaults = require('./key-defaults');
 
 const DEFAULTS = Object.freeze({
   theme: 'dark',
@@ -16,6 +17,9 @@ const DEFAULTS = Object.freeze({
   cursorBlink: true,
   scrollback: 2000,
   memoryThreshold: 90, // percent of machine memory; the indicator turns red above it
+  leader: keyDefaults.DEFAULT_LEADER,
+  bindings: Object.freeze({}), // overrides of keyDefaults.DEFAULT_BINDINGS, { action: key }
+  focusRepeat: true, // leader l l: focus moves repeat for a moment without the leader
 });
 
 const THEMES = ['dark', 'light'];
@@ -66,6 +70,10 @@ const VALIDATE = {
     ? { value: v } : { error: 'scrollback must be 100 to 100000 lines' }),
   memoryThreshold: (v) => (Number.isInteger(v) && v >= 50 && v <= 99
     ? { value: v } : { error: 'memory alert must be 50 to 99 percent' }),
+  leader: (v) => (keyDefaults.parseLeader(v)
+    ? { value: v } : { error: 'leader must be a key with Ctrl, Alt or Meta, like Ctrl+Semicolon' }),
+  bindings: (v) => keyDefaults.checkBindings(v),
+  focusRepeat: (v) => (typeof v === 'boolean' ? { value: v } : { error: 'focus repeat must be true or false' }),
 };
 
 const st = globalThis.__webTmuxSettings || (globalThis.__webTmuxSettings = { file: '', values: { ...DEFAULTS } });
@@ -105,7 +113,7 @@ function writeSettings() {
   fs.mkdirSync(path.dirname(st.file), { recursive: true, mode: 0o700 });
   // Only values that differ from the defaults are written, so new defaults reach old installs.
   const out = {};
-  for (const [k, v] of Object.entries(st.values)) if (v !== DEFAULTS[k]) out[k] = v;
+  for (const [k, v] of Object.entries(st.values)) if (JSON.stringify(v) !== JSON.stringify(DEFAULTS[k])) out[k] = v;
   const tmp = `${st.file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, `${JSON.stringify(out, null, 2)}\n`, { mode: 0o600 });
   fs.renameSync(tmp, st.file);

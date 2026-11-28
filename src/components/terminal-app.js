@@ -6,6 +6,8 @@ import AppSidebar from './app-sidebar';
 import TerminalArea from './terminal-area';
 import InlineEdit from './inline-edit';
 import SettingsPage from './settings-page';
+import { createLeader } from '@/lib/keys.mjs';
+import { focusDirection, moveDirection, toggleMaximize } from '@/lib/dock-nav';
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -67,6 +69,10 @@ export default function TerminalApp() {
   const currentRef = useRef(null);
   const loadGen = useRef(0);
   const layoutTimers = useRef(new Map());
+  const dockApi = useRef(null); // Dockview API of the group on screen
+  const placementRef = useRef(null); // where the next new terminal goes: 'right' | 'below' | 'within'
+  const actionsRef = useRef({});
+  const prefsRef = useRef(null);
   currentRef.current = current;
 
   async function load(prefer) {
@@ -112,6 +118,61 @@ export default function TerminalApp() {
       document.documentElement.dataset.theme = prefs.theme;
     }
   }, [prefs?.theme]);
+
+  prefsRef.current = prefs;
+
+  // Leader key actions. Kept in a ref so the one key listener always sees the latest state.
+  actionsRef.current = {
+    focusLeft: () => dockApi.current && focusDirection(dockApi.current, 'left'),
+    focusDown: () => dockApi.current && focusDirection(dockApi.current, 'down'),
+    focusUp: () => dockApi.current && focusDirection(dockApi.current, 'up'),
+    focusRight: () => dockApi.current && focusDirection(dockApi.current, 'right'),
+    moveLeft: () => dockApi.current && moveDirection(dockApi.current, 'left'),
+    moveDown: () => dockApi.current && moveDirection(dockApi.current, 'down'),
+    moveUp: () => dockApi.current && moveDirection(dockApi.current, 'up'),
+    moveRight: () => dockApi.current && moveDirection(dockApi.current, 'right'),
+    ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [`group${n}`, () => {
+      const g = state.groups[n - 1];
+      if (g) { setEditing(null); setView('terminals'); setCurrent(g.id); }
+    }])),
+    newTerminal: () => { if (group) { placementRef.current = 'within'; addTerminal(); } },
+    splitRight: () => { if (group) { placementRef.current = 'right'; addTerminal(); } },
+    splitBelow: () => { if (group) { placementRef.current = 'below'; addTerminal(); } },
+    close: () => {
+      const id = dockApi.current?.activePanel?.id;
+      const session = state.sessions.find((s) => s.id === id);
+      if (session) requestClose(session);
+    },
+    maximize: () => dockApi.current && toggleMaximize(dockApi.current),
+    palette: () => {}, // phase 8
+  };
+
+  // One listener in the capture phase sees every key before the terminal does. It stops only the
+  // leader and the one key after it; everything else reaches the terminal untouched.
+  useEffect(() => {
+    const leader = createLeader({
+      config: () => {
+        const p = prefsRef.current;
+        return p ? { leader: p.leader, bindings: p.bindings, repeat: p.focusRepeat } : {};
+      },
+      onAction: (action) => {
+        // The dock may be gone (empty group, Settings open); a failed action must not break typing.
+        try { actionsRef.current[action]?.(); } catch (err) { console.warn('web-tmux: leader action failed', action, err); }
+      },
+      onState: (st) => {
+        if (st === 'idle') delete document.documentElement.dataset.leader;
+        else document.documentElement.dataset.leader = st;
+      },
+    });
+    const onKey = (e) => {
+      if (leader.handle(e) === 'consume') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
 
   const openSettings = run(async () => {
     setEditing(null);
@@ -284,6 +345,8 @@ export default function TerminalApp() {
           onRename={renameSession}
           onLayout={saveLayout}
           options={terminalOptions}
+          onApi={(api) => { dockApi.current = api; }}
+          placementRef={placementRef}
           onExit={(session) => {
             setState((s) => ({ ...s, sessions: s.sessions.filter((x) => x.id !== session.id) }));
           }}
