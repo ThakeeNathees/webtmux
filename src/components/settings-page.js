@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import ShortcutEditor from './shortcut-editor';
+import HookCards from './hook-cards';
 
 function Section({ title, description, children }) {
   return (
@@ -273,6 +274,13 @@ export default function SettingsPage({ settings, defaults, onChange }) {
               className="w-28 tabular-nums"
             />
           </Row>
+        </Section>
+
+        <Section
+          title="Agent hooks"
+          description="Show when Claude Code or Cursor is working, done or needs you. Hooks run for every Claude Code or Cursor session on this machine, but only act inside web-tmux windows."
+        >
+          <HookCards />
         </Section>
 
         <Section title="Shortcuts" description="Vim-style keys: the leader, then one key. Click a key to change it.">

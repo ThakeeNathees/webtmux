@@ -27,6 +27,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import InlineEdit from './inline-edit';
 import { GroupUsage, MemoryIndicator } from './usage-display';
+import StatusIndicator, { mostUrgent } from './status-indicator';
 import { cn } from '@/lib/utils';
 
 function Initial({ name }) {
@@ -94,7 +95,9 @@ export default function AppSidebar({
           <SidebarGroupContent>
             <SidebarMenu>
               {groups.map((g) => {
-                const count = sessions.filter((s) => s.groupId === g.id).length;
+                const groupSessions = sessions.filter((s) => s.groupId === g.id);
+                const count = groupSessions.length;
+                const urgent = mostUrgent(groupSessions.map((s) => s.status?.state));
                 const active = g.id === current;
                 const isEditing = editing === g.id && !collapsed;
                 const marker = drag && drag.over === g.id;
@@ -136,7 +139,11 @@ export default function AppSidebar({
                         }}
                         className="relative h-auto min-h-8 py-1.5 data-[active=true]:before:absolute data-[active=true]:before:inset-y-1.5 data-[active=true]:before:left-0 data-[active=true]:before:w-0.5 data-[active=true]:before:rounded-full data-[active=true]:before:bg-primary"
                       >
-                        <Initial name={g.name} />
+                        <span className="relative">
+                          <Initial name={g.name} />
+                          {/* Collapsed sidebar: the group's status sits on its initial. */}
+                          <StatusIndicator state={urgent} className="absolute -right-1 -top-1 hidden group-data-[collapsible=icon]:flex [&.size-3]:size-2.5 [&.size-3\.5]:size-2.5" />
+                        </span>
                         <span className="flex min-w-0 flex-col">
                           <span className="truncate">{g.name}</span>
                           <GroupUsage
@@ -148,7 +155,8 @@ export default function AppSidebar({
                       </SidebarMenuButton>
                     )}
                     {!isEditing && (
-                      <span className="pointer-events-none absolute right-8 top-1/2 -translate-y-1/2 text-[11px] tabular-nums text-muted-foreground group-data-[collapsible=icon]:hidden">
+                      <span className="pointer-events-none absolute right-8 top-1/2 flex -translate-y-1/2 items-center gap-1.5 text-[11px] tabular-nums text-muted-foreground group-data-[collapsible=icon]:hidden">
+                        <StatusIndicator state={urgent} />
                         {count || ''}
                       </span>
                     )}

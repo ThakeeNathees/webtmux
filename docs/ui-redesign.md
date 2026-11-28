@@ -1,6 +1,6 @@
 # UI redesign plan
 
-**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1–9 done and committed on 2026-11-29. Next: phase 10. Progress is the checklist under the table in section 7.
+**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1–10 done and committed on 2026-11-29. Next: phase 11. Progress is the checklist under the table in section 7.
 
 **Working agreement:** at the end of a phase the agent ticks its box in section 7, updates this status line, writes notes for the next phase in section 10, and commits the phase. Since 2026-11-29 the owner has asked the agent to commit each finished phase and carry on to the next, stopping only for real decisions. A new session starts by reading this file, sections 7 and 10 first.
 
@@ -331,7 +331,7 @@ The first-run screen's hook install is added in phase 10. The GitHub sidebar ent
 - [x] Phase 7: Leader key and bindings (notes in section 10)
 - [x] Phase 8: Palette, badge, shortcut editor, first run (notes in section 10)
 - [x] Phase 9: Agent hooks and status (notes in section 10)
-- [ ] Phase 10: Status indicators UI
+- [x] Phase 10: Status indicators UI (notes in section 10)
 - [ ] Phase 11: GitHub integration
 - [ ] Phase 12: GitHub page
 - [ ] Phase 13: Release
@@ -863,3 +863,39 @@ Done in phase 1 (see below).
   - While the page is hidden, keep them, and clear the focused one on return.
 - **First-run screen:** add an optional "Install hooks" step.
 - **Polling:** `/api/state` every 3 s is fine for status. Consider 1 s while any window is working.
+
+### Phase 10 results (2026-11-29)
+
+**Built**
+- **`src/components/status-indicator.js`:**
+  - Done is a red dot, Needs you an amber pulsing dot (`animate-ping`), Error an amber warning icon, Working a small spinner, Idle nothing.
+  - Each has an accessible label.
+  - `mostUrgent()` orders them Needs you, Error, Done, Working.
+- **Window tabs** show their window's state before the title. **Sidebar groups** show the most urgent state beside the count; collapsed, it sits on the group's initial.
+- **Clearing** (`terminal-app.js`):
+  - The focused window is the active panel of the group on screen, tracked with `onDidActivePanelChange`.
+  - While the page is visible and the terminals view is open, a Done or Error on the focused window is acked at once, optimistically. So it is never raised for the window you're looking at, and switching to a window clears it.
+  - While the page is hidden nothing is acked; coming back clears the focused one.
+  - Needs you is left to the agent.
+- **Polling** is every 1.2 s while any window is Working or Needs you, otherwise every 3 s, and only while the page is visible.
+- **Settings → Agent hooks** (`src/components/hook-cards.js`), a card per agent:
+  - file path, Installed badge, parse error, and the last event time or "No events yet. Agents already running pick up hooks after they restart."
+  - Install… and Remove… open a preview dialog with a line diff (LCS) against the current file in the layout web-tmux writes. The preview API now returns `normalized` and `reformatted`, so a one-line file doesn't show as wholly changed; the dialog notes when indentation changes.
+  - The section text says hooks run for every Claude Code or Cursor session but only act inside web-tmux windows.
+- **First-run screen:** an optional "Set up hooks" button that opens Settings.
+
+**Checked** on the copy, with all hook paths in temp dirs:
+- the cards showed both agents, and Install… previewed only real additions with the user's own `Stop` hook kept; confirming installed it (backup written, user hook and `model` kept)
+- states set through the script showed as a spinner on the working tab and its group, a red dot on web-ui, and an amber dot on infra
+- the focused window's Error cleared at once
+- switching to web-ui cleared its Done; Needs you stayed
+- with the page made hidden (`document.hidden` overridden), Done stayed, then cleared on return
+- collapsed sidebar dots
+- `pnpm test` and `pnpm build` pass; the owner's real hook files and `~/.local/share` are unchanged
+
+### Notes for phase 11 (GitHub)
+- Use the `gh` and `git` CLIs (section 6). Check `gh --version` and `gh auth status` and report missing or signed out clearly.
+- Repos are what the owner adds in Settings: `repos: [{ repo: "owner/name", dir: "/abs/path" }]`. Validate the dir exists and is a git work tree whose remote matches if possible (`git -C dir remote get-url origin`).
+- `GET /api/github/:owner/:repo/issues?search=` → `gh issue list -R owner/repo --state open --json number,title,labels,updatedAt,url --limit 100 [--search q]`, with a timeout. Never pass user input through a shell (spawn with an args array).
+- `POST /api/github/issue-group` `{repo, number}`: name `#123 title` cut to 40 characters, dir from the repo setting. If a group for that issue exists (store `issue: {repo, number}` on the group), return it instead.
+- Test with a fake `gh` script on PATH in tests, so no network or account is used.

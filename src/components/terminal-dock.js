@@ -6,6 +6,7 @@ import 'dockview-react/dist/styles/dockview.css';
 import { AppWindow, LayoutGrid, Maximize2, Minimize2, SquareTerminal, X } from 'lucide-react';
 import TerminalPane from './terminal-pane';
 import InlineEdit from './inline-edit';
+import StatusIndicator from './status-indicator';
 import { cn } from '@/lib/utils';
 
 // Dockview's spaced theme supplies the layout rules (gaps, rounded windows); globals.css maps its
@@ -61,6 +62,7 @@ function Tab({ api, params }) {
   return (
     <div className="group/tab flex h-full min-w-0 items-center gap-1.5 pl-2.5 pr-1 text-xs">
       <SquareTerminal className="size-3.5 shrink-0 text-muted-foreground" />
+      <StatusIndicator state={session?.status?.state} />
       {editing && session ? (
         <InlineEdit
           value={session.name || ''}

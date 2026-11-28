@@ -1,14 +1,14 @@
 'use client';
 
 import { useState } from 'react';
-import { Keyboard, Plus, SquareTerminal } from 'lucide-react';
+import { Keyboard, Plug, Plus, SquareTerminal } from 'lucide-react';
 import TerminalDock from './terminal-dock';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
 // Shown when there are no groups yet. Hook install joins it in phase 10.
-function FirstRun({ onCreate, leader }) {
+function FirstRun({ onCreate, leader, onOpenHooks }) {
   const [name, setName] = useState('');
   const [dir, setDir] = useState('');
   const [error, setError] = useState('');
@@ -45,7 +45,18 @@ function FirstRun({ onCreate, leader }) {
             Create group
           </Button>
         </div>
-        <p className="mt-5 flex items-start gap-2 border-t pt-4 text-xs text-muted-foreground">
+        {onOpenHooks && (
+          <div className="mt-5 flex items-center justify-between gap-3 border-t pt-4 text-xs text-muted-foreground">
+            <span className="flex items-start gap-2">
+              <Plug className="mt-px size-3.5 shrink-0" />
+              Optional: see when Claude Code or Cursor is done or needs you.
+            </span>
+            <Button type="button" size="sm" variant="outline" className="h-7 shrink-0 text-xs" onClick={onOpenHooks}>
+              Set up hooks
+            </Button>
+          </div>
+        )}
+        <p className="mt-4 flex items-start gap-2 border-t pt-4 text-xs text-muted-foreground">
           <Keyboard className="mt-px size-3.5 shrink-0" />
           <span>
             Press <kbd className="rounded border bg-muted px-1 font-mono">{leader}</kbd> then a key to work without the mouse:
@@ -72,9 +83,9 @@ function Empty({ title, action, onClick }) {
   );
 }
 
-export default function TerminalArea({ group, sessions, onAddGroup, onAddTerminal, onClose, onExit, onRename, onLayout, options, onApi, placementRef, onCreateGroup, leaderLabel = 'Ctrl+;' }) {
+export default function TerminalArea({ group, sessions, onAddGroup, onAddTerminal, onClose, onExit, onRename, onLayout, options, onApi, placementRef, onCreateGroup, leaderLabel = 'Ctrl+;', onOpenHooks }) {
   const panes = group ? sessions.filter((s) => s.groupId === group.id) : [];
-  if (!group) return onCreateGroup ? <FirstRun onCreate={onCreateGroup} leader={leaderLabel} /> : <Empty title="Create a group to start." action="New group" onClick={onAddGroup} />;
+  if (!group) return onCreateGroup ? <FirstRun onCreate={onCreateGroup} leader={leaderLabel} onOpenHooks={onOpenHooks} /> : <Empty title="Create a group to start." action="New group" onClick={onAddGroup} />;
   if (!panes.length) return <Empty title="This group has no terminals." action="New terminal" onClick={onAddTerminal} />;
   // Keyed by group: switching groups builds a new dock (terminals reattach, as before phase 2).
   return <TerminalDock key={group.id} group={group} sessions={sessions} onClose={onClose} onExit={onExit} onRename={onRename} onLayout={onLayout} options={options} onApi={onApi} placementRef={placementRef} />;

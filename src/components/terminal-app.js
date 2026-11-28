@@ -52,6 +52,7 @@ const send = (method, body) => ({
 });
 
 const POLL_MS = 3000;
+const POLL_BUSY_MS = 1200; // while an agent is working or waiting, so its status shows quickly
 const LAYOUT_SAVE_MS = 600;
 
 // "vim, sleep (stopped)" from [{command}, …]
@@ -78,6 +79,10 @@ export default function TerminalApp() {
   const pendingFocus = useRef(null); // window to activate once its group's dock is ready
   const [leaderState, setLeaderState] = useState('idle');
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [activeId, setActiveId] = useState(null); // focused window in the group on screen
+  const [visible, setVisible] = useState(true);
+  const acking = useRef(new Set());
+  const busyRef = useRef(false);
   currentRef.current = current;
 
   async function load(prefer) {
@@ -99,13 +104,40 @@ export default function TerminalApp() {
 
   useEffect(() => { load().catch((err) => setNote(err.message)); }, []);
 
-  // Window titles follow the running command, so refresh state while the page is visible.
+  // Titles follow the running command and agents report status, so refresh state while the page is
+  // visible: faster while any agent is working or waiting.
   useEffect(() => {
-    const tick = () => { if (!document.hidden) load().catch(() => {}); };
-    const timer = setInterval(tick, POLL_MS);
-    document.addEventListener('visibilitychange', tick);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
+    let timer;
+    const tick = () => {
+      if (!document.hidden) load().catch(() => {});
+      timer = setTimeout(tick, busyRef.current ? POLL_BUSY_MS : POLL_MS);
+    };
+    const onVisible = () => {
+      setVisible(!document.hidden);
+      if (!document.hidden) load().catch(() => {});
+    };
+    timer = setTimeout(tick, POLL_MS);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', onVisible); };
   }, []);
+  busyRef.current = state.sessions.some((s) => s.status?.state === 'working' || s.status?.state === 'needs');
+
+  // Done and Error clear when the window is focused. They are not raised for the focused window while
+  // the page is visible; if the page was hidden they stay until the owner comes back.
+  useEffect(() => {
+    if (!visible || view !== 'terminals' || !activeId) return;
+    const s = state.sessions.find((x) => x.id === activeId && x.groupId === current);
+    const st = s?.status?.state;
+    if ((st !== 'done' && st !== 'error') || acking.current.has(s.id)) return;
+    acking.current.add(s.id);
+    setState((prev) => ({
+      ...prev,
+      sessions: prev.sessions.map((x) => (x.id === s.id ? { ...x, status: { ...x.status, state: 'idle' } } : x)),
+    }));
+    api(`/api/sessions/${s.id}/ack`, { method: 'POST' })
+      .catch(() => {})
+      .finally(() => acking.current.delete(s.id));
+  }, [state.sessions, activeId, current, visible, view]);
 
   const group = state.groups.find((g) => g.id === current) || null;
   const prefs = state.settings;
@@ -389,11 +421,14 @@ export default function TerminalApp() {
           options={terminalOptions}
           onApi={(api) => {
             dockApi.current = api;
+            setActiveId(api.activePanel?.id || null);
+            api.onDidActivePanelChange((e) => setActiveId(e?.panel?.id || null));
             const id = pendingFocus.current;
             if (id) setTimeout(() => { pendingFocus.current = null; api.getPanel(id)?.api.setActive(); }, 0);
           }}
           onCreateGroup={createFirstGroup}
           leaderLabel={keyDefaults.leaderLabel(prefs?.leader)}
+          onOpenHooks={openSettings}
           placementRef={placementRef}
           onExit={(session) => {
             setState((s) => ({ ...s, sessions: s.sessions.filter((x) => x.id !== session.id) }));

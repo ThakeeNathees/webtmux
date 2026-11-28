@@ -321,7 +321,16 @@ function preview(name, action) {
   if (cur.error) return { status: 409, body: { error: cur.error, file: cur.file } };
   const data = JSON.parse(JSON.stringify(cur.data));
   const after = action === 'remove' ? agent.remove(data) : agent.add(agent.remove(data));
-  return { status: 200, body: { agent: name, action, file: cur.file, before: cur.exists ? cur.text : '', after: render(after) } };
+  // `normalized` is the current content in the layout web-tmux writes, so a diff shows only real
+  // changes; `reformatted` says the file's layout will change too.
+  const normalized = cur.exists ? render(cur.data) : '';
+  return {
+    status: 200,
+    body: {
+      agent: name, action, file: cur.file, before: cur.exists ? cur.text : '', normalized, after: render(after),
+      reformatted: cur.exists && cur.text.trim() !== '' && cur.text !== normalized,
+    },
+  };
 }
 
 function install(name) {
