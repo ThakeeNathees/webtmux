@@ -1,6 +1,6 @@
 # UI redesign plan
 
-**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1–6a done and committed on 2026-11-29. Next: phase 6b. Progress is the checklist under the table in section 7.
+**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1–6b done and committed on 2026-11-29. Next: phase 7. Progress is the checklist under the table in section 7.
 
 **Working agreement:** at the end of a phase the agent ticks its box in section 7, updates this status line, writes notes for the next phase in section 10, and commits the phase. Since 2026-11-29 the owner has asked the agent to commit each finished phase and carry on to the next, stopping only for real decisions. A new session starts by reading this file, sections 7 and 10 first.
 
@@ -326,7 +326,7 @@ The first-run screen's hook install is added in phase 10. The GitHub sidebar ent
 - [x] Phase 5: Settings store (notes in section 10)
 - [x] Phase 6: Settings page and themes (notes in section 10)
 - [x] Phase 6a: Memory and CPU readings (notes in section 10)
-- [ ] Phase 6b: Memory indicator UI
+- [x] Phase 6b: Memory indicator UI (notes in section 10)
 - [ ] Phase 7: Leader key and bindings
 - [ ] Phase 8: Palette, badge, shortcut editor, first run
 - [ ] Phase 9: Agent hooks and status
@@ -682,3 +682,38 @@ Done in phase 1 (see below).
   - It stays visible when the sidebar is collapsed (show a compact percent, or a small vertical bar).
 - **Per group:** small text under each group name, `mem 10% · cpu 4%`, hidden when collapsed. Hovering shows the per-terminal breakdown in GB. Show `cpu –` while it is `null`.
 - **Settings:** add "Memory alert" under a General section, using a stepper or number input from 50 to 99.
+
+### Phase 6b results (2026-11-29)
+
+**Built** (`src/components/usage-display.js`)
+- **`MemoryIndicator`** sits in the sidebar footer above Settings:
+  - It shows "Memory", a percent and a bar.
+  - Above `memoryThreshold`, the whole block turns red and shows a warning icon.
+  - Hovering shows used and total, swap, and the alert level.
+  - Collapsed, it becomes a compact block with the percent and a thin bar, still red when over.
+  - It has `role="meter"` with the value set.
+- **`GroupUsage`** puts `mem 3.2% · cpu 8.3%` under each group name.
+  - Values under 10% keep one decimal, so idle groups don't read as 0. `cpu –` shows until there are two samples.
+  - Hovering lists each terminal's memory (MB or GB) and CPU.
+  - It is hidden when the sidebar is collapsed.
+- **Settings → General → "Memory alert"**, a stepper from 50 to 99%.
+- Updates arrive with the existing 3 s poll, with no reload.
+
+**Checked** on the copy:
+- the indicator showed 86% (the machine really is that full)
+- setting the alert to 80% via the API turned it red, with the icon, within one poll
+- `yes > /dev/null` showed `cpu 8.3%` on its group (one of 12 cores), and the hover listed `yes` and `claude`
+- collapsed mode kept a compact red indicator
+- the Settings row is present
+- `pnpm test` and `pnpm build` pass
+
+### Notes for phase 7 (leader key)
+- **Owner checks still open (phase 0, section 10):** `Ctrl+;` with real keypresses in Chrome, and a non-US layout. Build it anyway, but keep the leader configurable, as planned.
+- **Where to catch keys:** `term.attachCustomKeyEventHandler` in `terminal-pane.js` sees keys before xterm sends them. Returning `false` keeps a key from the terminal. Also add a window `keydown` listener (capture phase) for when focus is outside a terminal (sidebar, empty state). One shared module, `src/lib/keys.js`, should own the state machine (idle → leader → idle), so both paths use it.
+- **Matching:** match the leader on `event.code` (physical key) and the following key on `event.key`. That makes `h j k l` follow the layout's letters and `H J K L` include Shift. Treat `Ctrl+<key>` after the leader as the same command. Pressing the leader twice sends it on to the terminal (for `Ctrl+;`, there is no standard control byte, so just pass the key through).
+- **Actions:** focus left/down/up/right, move window, jump to group 1–9, new terminal, split right/below, close (same running check), maximize, palette (phase 8; stub for now).
+  - Use the Dockview API for focus moves: find the nearest group in a direction using `group.element.getBoundingClientRect()`, then `panel.api.setActive()`.
+  - Move: `panel.api.moveTo({ group, position })`.
+- **Settings:** `leader` (default `Ctrl+Semicolon`), `bindings` (`{action: key}`), and `focusRepeat` (default on, about 600 ms). Validate: no duplicate keys, and only known actions.
+- **Phase 7 has no waiting badge;** that comes in phase 8. Keep a small `data-leader` attribute on `<html>` so phase 8 can show it, and so tests can check it.
+- **Tests:** unit-test the state machine (`src/lib/keys.js`) under node with fake events: leader then `l`, leader then `Ctrl+l`, leader twice, timeout, Esc, unknown key. Then check in the browser that typing in vim (in the copy) is unaffected.

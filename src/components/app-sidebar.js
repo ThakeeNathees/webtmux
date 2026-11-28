@@ -26,6 +26,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import InlineEdit from './inline-edit';
+import { GroupUsage, MemoryIndicator } from './usage-display';
 import { cn } from '@/lib/utils';
 
 function Initial({ name }) {
@@ -46,7 +47,7 @@ function reorder(ids, id, target, after) {
 
 export default function AppSidebar({
   groups, sessions, current, editing, onEdit, onSelect, onAdd, onRename, onSetDir, onRemove, onReorder,
-  settingsOpen, onOpenSettings,
+  settingsOpen, onOpenSettings, usage, memoryThreshold,
 }) {
   const { state } = useSidebar();
   const collapsed = state === 'collapsed';
@@ -133,10 +134,17 @@ export default function AppSidebar({
                           if (active && !collapsed && !settingsOpen) onEdit(g.id);
                           else onSelect(g.id);
                         }}
-                        className="relative data-[active=true]:before:absolute data-[active=true]:before:inset-y-1.5 data-[active=true]:before:left-0 data-[active=true]:before:w-0.5 data-[active=true]:before:rounded-full data-[active=true]:before:bg-primary"
+                        className="relative h-auto min-h-8 py-1.5 data-[active=true]:before:absolute data-[active=true]:before:inset-y-1.5 data-[active=true]:before:left-0 data-[active=true]:before:w-0.5 data-[active=true]:before:rounded-full data-[active=true]:before:bg-primary"
                       >
                         <Initial name={g.name} />
-                        <span>{g.name}</span>
+                        <span className="flex min-w-0 flex-col">
+                          <span className="truncate">{g.name}</span>
+                          <GroupUsage
+                            usage={usage?.groups?.[g.id]}
+                            sessions={sessions.filter((s) => s.groupId === g.id)}
+                            usageBySession={usage?.sessions || {}}
+                          />
+                        </span>
                       </SidebarMenuButton>
                     )}
                     {!isEditing && (
@@ -182,6 +190,7 @@ export default function AppSidebar({
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter>
+        <MemoryIndicator machine={usage?.machine} threshold={memoryThreshold ?? 90} />
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton isActive={settingsOpen} tooltip="Settings" onClick={onOpenSettings}>

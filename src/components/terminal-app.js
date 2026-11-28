@@ -210,6 +210,8 @@ export default function TerminalApp() {
         onEdit={setEditing}
         onSelect={(id) => { setEditing(null); setView('terminals'); setCurrent(id); }}
         settingsOpen={view === 'settings'}
+        usage={state.usage}
+        memoryThreshold={prefs?.memoryThreshold}
         onOpenSettings={openSettings}
         onAdd={addGroup}
         onRename={renameGroup}

@@ -187,6 +187,20 @@ export default function SettingsPage({ settings, defaults, onChange }) {
           <p className="text-xs text-muted-foreground">Saved to ~/.config/web-tmux/settings.json.</p>
         </div>
 
+        <Section title="General">
+          <Row
+            label="Memory alert"
+            help="The memory indicator turns red when the whole machine uses more than this."
+            error={errors.memoryThreshold}
+            onReset={reset('memoryThreshold')}
+          >
+            <div className="flex items-center gap-2">
+              <Stepper label="memory alert" value={settings.memoryThreshold} min={50} max={99} onChange={(v) => save('memoryThreshold', v)} />
+              <span className="text-xs text-muted-foreground">%</span>
+            </div>
+          </Row>
+        </Section>
+
         <Section title="Appearance">
           <Row label="Theme" help="Colors for the app and the terminals." error={errors.theme}>
             <div role="radiogroup" aria-label="Theme" className="flex gap-3">
