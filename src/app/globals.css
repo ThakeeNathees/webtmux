@@ -152,6 +152,10 @@
   --dv-context-menu-color: var(--popover-foreground);
   --dv-dnd-compass-color: var(--primary);
 }
+/* Dockview's floating windows use z-index 999; keep that inside the dock so menus and modals stay on top. */
+.wt-dock {
+  isolation: isolate;
+}
 /* Windows: a thin border around each group, and a highlight on the one with focus. */
 .wt-dock .dv-groupview {
   border: 1px solid var(--border);

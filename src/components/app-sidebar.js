@@ -1,6 +1,7 @@
 'use client';
 
-import { MoreHorizontal, Plus, SquareTerminal, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { Folder, MoreHorizontal, Pencil, Plus, SquareTerminal, Trash2 } from 'lucide-react';
 import {
   Sidebar,
   SidebarContent,
@@ -14,13 +15,17 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
+  useSidebar,
 } from '@/components/ui/sidebar';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import InlineEdit from './inline-edit';
+import { cn } from '@/lib/utils';
 
 function Initial({ name }) {
   return (
@@ -30,7 +35,38 @@ function Initial({ name }) {
   );
 }
 
-export default function AppSidebar({ groups, sessions, current, onSelect, onAdd, onRemove }) {
+// Moves `id` before or after `target` in `ids`.
+function reorder(ids, id, target, after) {
+  const rest = ids.filter((x) => x !== id);
+  const at = rest.indexOf(target) + (after ? 1 : 0);
+  rest.splice(at, 0, id);
+  return rest;
+}
+
+export default function AppSidebar({
+  groups, sessions, current, editing, onEdit, onSelect, onAdd, onRename, onSetDir, onRemove, onReorder,
+}) {
+  const { state } = useSidebar();
+  const collapsed = state === 'collapsed';
+  const [drag, setDrag] = useState(null); // { id, over, after }
+
+  const dropProps = (g) => ({
+    onDragOver: (e) => {
+      if (!drag || drag.id === g.id) return;
+      e.preventDefault();
+      const r = e.currentTarget.getBoundingClientRect();
+      const after = e.clientY > r.top + r.height / 2;
+      if (drag.over !== g.id || drag.after !== after) setDrag({ ...drag, over: g.id, after });
+    },
+    onDrop: (e) => {
+      e.preventDefault();
+      if (drag && drag.over && drag.id !== drag.over) {
+        onReorder(reorder(groups.map((x) => x.id), drag.id, drag.over, drag.after));
+      }
+      setDrag(null);
+    },
+  });
+
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
@@ -57,34 +93,80 @@ export default function AppSidebar({ groups, sessions, current, onSelect, onAdd,
               {groups.map((g) => {
                 const count = sessions.filter((s) => s.groupId === g.id).length;
                 const active = g.id === current;
+                const isEditing = editing === g.id && !collapsed;
+                const marker = drag && drag.over === g.id;
                 return (
-                  <SidebarMenuItem key={g.id}>
-                    <SidebarMenuButton
-                      isActive={active}
-                      tooltip={g.name}
-                      onClick={() => onSelect(g.id)}
-                      className="relative data-[active=true]:before:absolute data-[active=true]:before:inset-y-1.5 data-[active=true]:before:left-0 data-[active=true]:before:w-0.5 data-[active=true]:before:rounded-full data-[active=true]:before:bg-primary"
-                    >
-                      <Initial name={g.name} />
-                      <span>{g.name}</span>
-                    </SidebarMenuButton>
-                    <span className="pointer-events-none absolute right-8 top-1/2 -translate-y-1/2 text-[11px] tabular-nums text-muted-foreground group-data-[collapsible=icon]:hidden">
-                      {count || ''}
-                    </span>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <SidebarMenuAction showOnHover>
-                          <MoreHorizontal />
-                          <span className="sr-only">Group menu for {g.name}</span>
-                        </SidebarMenuAction>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent side="right" align="start" className="w-44">
-                        <DropdownMenuItem variant="destructive" onSelect={() => onRemove(g)}>
-                          <Trash2 />
-                          Delete group
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                  <SidebarMenuItem
+                    key={g.id}
+                    draggable={!isEditing}
+                    onDragStart={(e) => {
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', g.name);
+                      setDrag({ id: g.id, over: null, after: false });
+                    }}
+                    onDragEnd={() => setDrag(null)}
+                    {...dropProps(g)}
+                    className={cn(
+                      drag?.id === g.id && 'opacity-50',
+                      marker && !drag.after && 'before:absolute before:inset-x-2 before:-top-px before:h-0.5 before:rounded-full before:bg-primary',
+                      marker && drag.after && 'after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full after:bg-primary',
+                    )}
+                  >
+                    {isEditing ? (
+                      <div className="flex h-8 items-center gap-2 rounded-md bg-sidebar-accent px-2">
+                        <Initial name={g.name} />
+                        <InlineEdit
+                          value={g.name}
+                          onSave={(name) => { onEdit(null); if (name) onRename(g, name); }}
+                          onCancel={() => onEdit(null)}
+                          className="flex-1"
+                        />
+                      </div>
+                    ) : (
+                      <SidebarMenuButton
+                        isActive={active}
+                        tooltip={g.dir ? `${g.name} · ${g.dir}` : g.name}
+                        onClick={() => {
+                          // Clicking the selected group's name renames it; any other group is selected.
+                          if (active && !collapsed) onEdit(g.id);
+                          else onSelect(g.id);
+                        }}
+                        className="relative data-[active=true]:before:absolute data-[active=true]:before:inset-y-1.5 data-[active=true]:before:left-0 data-[active=true]:before:w-0.5 data-[active=true]:before:rounded-full data-[active=true]:before:bg-primary"
+                      >
+                        <Initial name={g.name} />
+                        <span>{g.name}</span>
+                      </SidebarMenuButton>
+                    )}
+                    {!isEditing && (
+                      <span className="pointer-events-none absolute right-8 top-1/2 -translate-y-1/2 text-[11px] tabular-nums text-muted-foreground group-data-[collapsible=icon]:hidden">
+                        {count || ''}
+                      </span>
+                    )}
+                    {!isEditing && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <SidebarMenuAction showOnHover>
+                            <MoreHorizontal />
+                            <span className="sr-only">Group menu for {g.name}</span>
+                          </SidebarMenuAction>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent side="right" align="start" className="w-48">
+                          <DropdownMenuItem onSelect={() => { onSelect(g.id); onEdit(g.id); }}>
+                            <Pencil />
+                            Rename
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => onSetDir(g)}>
+                            <Folder />
+                            Start directory…
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem variant="destructive" onSelect={() => onRemove(g)}>
+                            <Trash2 />
+                            Delete group
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
                   </SidebarMenuItem>
                 );
               })}

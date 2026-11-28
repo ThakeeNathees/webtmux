@@ -1,17 +1,18 @@
 'use client';
 
-import { createContext, useContext, useEffect, useReducer, useRef } from 'react';
+import { createContext, useContext, useEffect, useReducer, useRef, useState } from 'react';
 import { DockviewReact } from 'dockview-react';
 import 'dockview-react/dist/styles/dockview.css';
 import { AppWindow, LayoutGrid, Maximize2, Minimize2, SquareTerminal, X } from 'lucide-react';
 import TerminalPane from './terminal-pane';
+import InlineEdit from './inline-edit';
 import { cn } from '@/lib/utils';
 
 // Dockview's spaced theme supplies the layout rules (gaps, rounded windows); globals.css maps its
 // colors to our tokens under .wt-dock.
 const THEME = { name: 'web-tmux', className: 'dockview-theme-abyss-spaced', colorScheme: 'dark' };
 
-// Arrangement per group, kept in memory while the page is open. Saved on the server in phase 3/4.
+// Arrangement per group from this page, newest first. Also saved on the server (debounced by the app).
 const layouts = new Map();
 
 const DockContext = createContext(null);
@@ -55,11 +56,28 @@ function IconButton({ label, onClick, children, className }) {
 function Tab({ api, params }) {
   const ctx = useContext(DockContext);
   useEvents((bump) => [api.onDidTitleChange(bump), api.onDidActiveChange(bump)]);
+  const [editing, setEditing] = useState(false);
   const session = ctx.sessions.get(params.sessionId);
   return (
     <div className="group/tab flex h-full min-w-0 items-center gap-1.5 pl-2.5 pr-1 text-xs">
       <SquareTerminal className="size-3.5 shrink-0 text-muted-foreground" />
-      <span className="truncate font-medium">{api.title}</span>
+      {editing && session ? (
+        <InlineEdit
+          value={session.name || ''}
+          placeholder={session.command || 'name'}
+          className="w-32"
+          onSave={(name) => { setEditing(false); ctx.onRename(session, name); }}
+          onCancel={() => setEditing(false)}
+        />
+      ) : (
+        <span
+          className="truncate font-medium"
+          title="Double-click to rename"
+          onDoubleClick={(e) => { e.stopPropagation(); setEditing(true); }}
+        >
+          {api.title}
+        </span>
+      )}
       <IconButton
         label={`Close ${api.title}`}
         className="size-5 opacity-60 group-hover/tab:opacity-100"
@@ -128,10 +146,12 @@ function sync(api, panes) {
 
 const components = { terminal: TerminalPanel };
 
-export default function TerminalDock({ group, sessions, onClose, onExit }) {
+export default function TerminalDock({ group, sessions, onClose, onExit, onRename, onLayout }) {
   const apiRef = useRef(null);
   const panes = sessions.filter((s) => s.groupId === group.id);
-  const ctx = { sessions: new Map(panes.map((s) => [s.id, s])), onClose, onExit };
+  const ctx = { sessions: new Map(panes.map((s) => [s.id, s])), onClose, onExit, onRename };
+  const onLayoutRef = useRef(onLayout);
+  onLayoutRef.current = onLayout;
   const key = panes.map((s) => `${s.id}:${titleOf(s)}`).join(',');
 
   useEffect(() => {
@@ -155,7 +175,8 @@ export default function TerminalDock({ group, sessions, onClose, onExit }) {
           singleTabMode="default"
           onReady={({ api }) => {
             apiRef.current = api;
-            const saved = layouts.get(group.id);
+            // This page's last arrangement first (newest), else the one saved on the server.
+            const saved = layouts.get(group.id) || group.layout;
             if (saved) {
               try { api.fromJSON(saved); } catch (_) { api.clear(); }
             }
@@ -164,7 +185,12 @@ export default function TerminalDock({ group, sessions, onClose, onExit }) {
               panes.forEach((s, i) => addPanel(api, s, i, ids));
             }
             sync(api, panes);
-            api.onDidLayoutChange(() => { if (apiRef.current === api) layouts.set(group.id, api.toJSON()); });
+            api.onDidLayoutChange(() => {
+              if (apiRef.current !== api) return;
+              const json = api.toJSON();
+              layouts.set(group.id, json);
+              onLayoutRef.current?.(group.id, json);
+            });
           }}
         />
       </div>

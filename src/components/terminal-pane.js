@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { MonitorUp } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import '@xterm/xterm/css/xterm.css';
 import { TERMINAL_FONT, loadTerminalFont, terminalTheme } from '@/lib/terminal-theme';
 
@@ -14,6 +16,9 @@ export default function TerminalPane({ session, panelApi, onExit }) {
   onExitRef.current = onExit;
   const sessionRef = useRef(session);
   sessionRef.current = session;
+  // Another tab opened this session; the server gave it the terminal. "Take over" reconnects here.
+  const [taken, setTaken] = useState(false);
+  const connectRef = useRef(null);
 
   useEffect(() => {
     const screen = screenRef.current;
@@ -88,27 +93,42 @@ export default function TerminalPane({ session, panelApi, onExit }) {
 
       fitSafe();
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      ws = new WebSocket(`${proto}//${location.host}/ws?id=${sessionRef.current.id}`);
-      ws.binaryType = 'arraybuffer';
       const sendSize = () => {
-        if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'resize', cols: term.cols, rows: term.rows }));
+        if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'resize', cols: term.cols, rows: term.rows }));
       };
-      ws.addEventListener('open', () => { fitSafe(); sendSize(); });
       let exited = false;
-      ws.addEventListener('message', (ev) => {
+      const connect = () => {
         if (gone) return;
-        if (typeof ev.data === 'string') {
-          const msg = JSON.parse(ev.data);
-          if (msg.t === 'exit' && !exited) {
-            exited = true;
-            onExitRef.current(sessionRef.current);
+        const sock = new WebSocket(`${proto}//${location.host}/ws?id=${sessionRef.current.id}`);
+        ws = sock;
+        sock.binaryType = 'arraybuffer';
+        sock.addEventListener('open', () => { fitSafe(); sendSize(); });
+        sock.addEventListener('message', (ev) => {
+          if (gone || ws !== sock) return;
+          if (typeof ev.data === 'string') {
+            const msg = JSON.parse(ev.data);
+            if (msg.t === 'taken') setTaken(true);
+            if (msg.t === 'exit' && !exited) {
+              exited = true;
+              onExitRef.current(sessionRef.current);
+            }
+            return;
           }
-          return;
-        }
-        term.write(new Uint8Array(ev.data));
-      });
+          term.write(new Uint8Array(ev.data));
+        });
+        sock.addEventListener('close', (ev) => {
+          if (!gone && ws === sock && ev.code === 4001) setTaken(true);
+        });
+      };
+      connectRef.current = () => {
+        setTaken(false);
+        term.reset(); // the server replays the screen on attach
+        connect();
+        term.focus();
+      };
+      connect();
       subs.push(term.onData((data) => {
-        if (ws.readyState === 1) ws.send(new TextEncoder().encode(data));
+        if (ws && ws.readyState === 1) ws.send(new TextEncoder().encode(data));
       }));
       subs.push(term.onResize(sendSize));
       ro = new ResizeObserver(fitSafe);
@@ -120,14 +140,22 @@ export default function TerminalPane({ session, panelApi, onExit }) {
       subs.forEach((s) => s.dispose());
       ro?.disconnect();
       ws?.close();
+      connectRef.current = null;
       webgl?.dispose();
       term?.dispose();
     };
   }, [session.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="h-full w-full bg-term px-2 pt-1.5 pb-1">
+    <div className="relative h-full w-full bg-term px-2 pt-1.5 pb-1">
       <div className="h-full w-full" ref={screenRef} />
+      {taken && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background/80 backdrop-blur-[2px]">
+          <MonitorUp className="size-5 text-muted-foreground" />
+          <p className="text-sm text-muted-foreground">Opened elsewhere</p>
+          <Button size="sm" onClick={() => connectRef.current?.()}>Take over</Button>
+        </div>
+      )}
     </div>
   );
 }

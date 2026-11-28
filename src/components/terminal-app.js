@@ -1,12 +1,14 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Loader2, Plus } from 'lucide-react';
 import AppSidebar from './app-sidebar';
 import TerminalArea from './terminal-area';
+import InlineEdit from './inline-edit';
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -17,6 +19,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 
 async function api(path, opts, retry) {
   const res = await fetch(path, opts);
@@ -30,20 +40,30 @@ async function api(path, opts, retry) {
   return body;
 }
 
-const json = (body) => ({
-  method: 'POST',
+const send = (method, body) => ({
+  method,
   headers: { 'content-type': 'application/json' },
   body: JSON.stringify(body),
 });
+
+const POLL_MS = 3000;
+const LAYOUT_SAVE_MS = 600;
+
+// "vim, sleep (stopped)" from [{command}, …]
+const listCommands = (running) => [...new Set(running.map((p) => p.command))].join(', ');
 
 export default function TerminalApp() {
   const [state, setState] = useState({ groups: [], sessions: [] });
   const [current, setCurrent] = useState(null);
   const [note, setNote] = useState('');
-  const [removing, setRemoving] = useState(null);
   const [termName, setTermName] = useState('');
+  const [editing, setEditing] = useState(null); // group id (sidebar) or `header:<id>` being renamed
+  const [removing, setRemoving] = useState(null); // { group, sessions | null while checking }
+  const [closing, setClosing] = useState(null); // { session, running }
+  const [dirFor, setDirFor] = useState(null); // { group, value, error }
   const currentRef = useRef(null);
   const loadGen = useRef(0);
+  const layoutTimers = useRef(new Map());
   currentRef.current = current;
 
   async function load(prefer) {
@@ -65,26 +85,89 @@ export default function TerminalApp() {
 
   useEffect(() => { load().catch((err) => setNote(err.message)); }, []);
 
+  // Window titles follow the running command, so refresh state while the page is visible.
+  useEffect(() => {
+    const tick = () => { if (!document.hidden) load().catch(() => {}); };
+    const timer = setInterval(tick, POLL_MS);
+    document.addEventListener('visibilitychange', tick);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
+  }, []);
+
   const group = state.groups.find((g) => g.id === current) || null;
-  const removingSessions = removing ? state.sessions.filter((s) => s.groupId === removing.id) : [];
 
   const addGroup = run(async () => {
-    const created = await api('/api/groups', json({}));
+    const created = await api('/api/groups', send('POST', {}));
     await load(created.id);
+    if (created.error) setNote(created.error);
   });
 
   const addTerminal = run(async () => {
-    await api('/api/sessions', json({ groupId: currentRef.current, name: termName }));
+    const made = await api('/api/sessions', send('POST', { groupId: currentRef.current, name: termName }));
     setTermName('');
     await load(currentRef.current);
+    if (made.notice) setNote(made.notice);
+  });
+
+  const renameGroup = run(async (g, name) => {
+    loadGen.current += 1; // drop any poll already in flight, so it can't undo this
+    setState((s) => ({ ...s, groups: s.groups.map((x) => (x.id === g.id ? { ...x, name } : x)) }));
+    await api(`/api/groups/${g.id}`, send('PATCH', { name }));
+    await load();
+  });
+
+  const renameSession = run(async (session, name) => {
+    await api(`/api/sessions/${session.id}`, send('PATCH', { name }));
+    await load();
+  });
+
+  const reorderGroups = run(async (ids) => {
+    loadGen.current += 1;
+    setState((s) => ({ ...s, groups: ids.map((id) => s.groups.find((g) => g.id === id)) }));
+    await api('/api/groups/order', send('PUT', { ids }));
+  });
+
+  // Saves a group's arrangement once it settles; resizing fires layout changes continuously.
+  const saveLayout = (groupId, layout) => {
+    clearTimeout(layoutTimers.current.get(groupId));
+    layoutTimers.current.set(groupId, setTimeout(() => {
+      layoutTimers.current.delete(groupId);
+      api(`/api/groups/${groupId}/layout`, send('PUT', { layout })).catch(() => {});
+    }, LAYOUT_SAVE_MS));
+  };
+
+  // Close a window: ask only when something is running in it.
+  const closeSession = async (session) => {
+    await api(`/api/sessions/${session.id}`, { method: 'DELETE' });
+    setState((s) => ({ ...s, sessions: s.sessions.filter((x) => x.id !== session.id) }));
+  };
+  const requestClose = run(async (session) => {
+    const check = await api(`/api/sessions/${session.id}/running`);
+    if (check.busy) setClosing({ session, running: check.running });
+    else await closeSession(session);
+  });
+
+  const requestRemove = run(async (g) => {
+    setRemoving({ group: g, sessions: null });
+    const check = await api(`/api/groups/${g.id}/running`);
+    setRemoving((r) => (r && r.group.id === g.id ? { group: g, sessions: check.sessions } : r));
   });
 
   const confirmRemove = run(async () => {
-    const g = removing;
+    const g = removing.group;
     setRemoving(null);
     await api(`/api/groups/${g.id}`, { method: 'DELETE' });
     await load(currentRef.current === g.id ? null : currentRef.current);
   });
+
+  const saveDir = async () => {
+    try {
+      await api(`/api/groups/${dirFor.group.id}`, send('PATCH', { dir: dirFor.value.trim() || null }));
+      setDirFor(null);
+      await load();
+    } catch (err) {
+      setDirFor((d) => ({ ...d, error: err.message }));
+    }
+  };
 
   return (
     <SidebarProvider className="h-svh">
@@ -92,15 +175,36 @@ export default function TerminalApp() {
         groups={state.groups}
         sessions={state.sessions}
         current={current}
-        onSelect={setCurrent}
+        editing={editing}
+        onEdit={setEditing}
+        onSelect={(id) => { setEditing(null); setCurrent(id); }}
         onAdd={addGroup}
-        onRemove={setRemoving}
+        onRename={renameGroup}
+        onSetDir={(g) => setDirFor({ group: g, value: g.dir || '', error: '' })}
+        onRemove={requestRemove}
+        onReorder={reorderGroups}
       />
       <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
         <header className="flex h-11 shrink-0 items-center gap-2 border-b px-2">
           <SidebarTrigger className="text-muted-foreground" />
           <div className="mx-1 h-4 w-px bg-border" />
-          <h1 className="truncate text-sm font-semibold">{group ? group.name : 'No group'}</h1>
+          {group && editing === `header:${group.id}` ? (
+            <InlineEdit
+              value={group.name}
+              className="h-7 w-56 text-sm font-semibold"
+              onSave={(name) => { setEditing(null); if (name) renameGroup(group, name); }}
+              onCancel={() => setEditing(null)}
+            />
+          ) : (
+            <h1
+              className={group ? 'cursor-text truncate rounded px-1 text-sm font-semibold hover:bg-accent' : 'truncate text-sm font-semibold'}
+              title={group ? 'Click to rename' : undefined}
+              onClick={() => group && setEditing(`header:${group.id}`)}
+            >
+              {group ? group.name : 'No group'}
+            </h1>
+          )}
+          {group?.dir && <span className="truncate font-mono text-[11px] text-muted-foreground">{group.dir}</span>}
           {note && <p className="truncate text-xs text-destructive" role="alert">{note}</p>}
           {group && (
             <form
@@ -128,37 +232,100 @@ export default function TerminalApp() {
           sessions={state.sessions}
           onAddGroup={addGroup}
           onAddTerminal={addTerminal}
-          onClose={run(async (session) => {
-            await api(`/api/sessions/${session.id}`, { method: 'DELETE' });
-            setState((s) => ({ ...s, sessions: s.sessions.filter((x) => x.id !== session.id) }));
-          })}
+          onClose={requestClose}
+          onRename={renameSession}
+          onLayout={saveLayout}
           onExit={(session) => {
             setState((s) => ({ ...s, sessions: s.sessions.filter((x) => x.id !== session.id) }));
           }}
         />
       </SidebarInset>
 
+      {/* Close a window that still runs something. */}
+      <AlertDialog open={!!closing} onOpenChange={(open) => { if (!open) setClosing(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Close {closing?.session.title ?? closing?.session.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {closing && `Still running: ${listCommands(closing.running)}. Closing the window stops it.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={run(async () => { const s = closing.session; setClosing(null); await closeSession(s); })}
+            >
+              Close window
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Delete a group: lists its windows and what is still running in each. */}
       <AlertDialog open={!!removing} onOpenChange={(open) => { if (!open) setRemoving(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete {removing?.name}?</AlertDialogTitle>
+            <AlertDialogTitle>Delete {removing?.group.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              {removingSessions.length
-                ? 'These terminals will be closed, and anything running in them stops:'
-                : 'This group has no terminals.'}
+              {!removing?.sessions && 'Checking what is running…'}
+              {removing?.sessions && (removing.sessions.length
+                ? 'Its terminals will be closed:'
+                : 'This group has no terminals.')}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {removingSessions.length > 0 && (
-            <ul className="max-h-40 overflow-auto rounded-md border bg-muted/40 px-3 py-2 font-mono text-xs">
-              {removingSessions.map((s) => <li key={s.id} className="truncate py-0.5">{s.title ?? s.name}</li>)}
+          {!removing?.sessions && <Loader2 className="mx-auto size-4 animate-spin text-muted-foreground" />}
+          {removing?.sessions?.length > 0 && (
+            <ul className="max-h-48 overflow-auto rounded-md border bg-muted/40 px-3 py-2 text-xs">
+              {removing.sessions.map((s) => (
+                <li key={s.id} className="flex items-baseline justify-between gap-3 py-0.5">
+                  <span className="truncate font-mono">{s.title}</span>
+                  <span className={s.running.length ? 'shrink-0 text-amber-400' : 'shrink-0 text-muted-foreground'}>
+                    {s.running.length ? `running ${listCommands(s.running)}` : 'idle'}
+                  </span>
+                </li>
+              ))}
             </ul>
           )}
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={confirmRemove}>Delete group</AlertDialogAction>
+            <AlertDialogAction variant="destructive" disabled={!removing?.sessions} onClick={confirmRemove}>
+              Delete group
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Start directory for a group's new terminals. */}
+      <Dialog open={!!dirFor} onOpenChange={(open) => { if (!open) setDirFor(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <form onSubmit={(e) => { e.preventDefault(); saveDir(); }} className="grid gap-4">
+            <DialogHeader>
+              <DialogTitle>Start directory</DialogTitle>
+              <DialogDescription>
+                New terminals in {dirFor?.group.name} start here. Leave empty to use your home directory.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-2">
+              <Label htmlFor="group-dir">Directory</Label>
+              <Input
+                id="group-dir"
+                value={dirFor?.value ?? ''}
+                onChange={(e) => setDirFor((d) => ({ ...d, value: e.target.value, error: '' }))}
+                placeholder="~/projects/app"
+                className="font-mono text-xs"
+                autoComplete="off"
+                spellCheck={false}
+              />
+              {dirFor?.error && <p className="text-xs text-destructive">{dirFor.error}</p>}
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={() => setDirFor(null)}>Cancel</Button>
+              <Button type="submit">Save</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </SidebarProvider>
   );
 }

@@ -1,8 +1,8 @@
 # UI redesign plan
 
-**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1–3 done on 2026-11-29. Phase 3 (storage and APIs) is waiting for the owner to check it. Next: phase 4. Progress is the checklist under the table in section 7.
+**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1–4 done and committed on 2026-11-29. Next: phase 5. Progress is the checklist under the table in section 7.
 
-**Working agreement:** one phase per session. At the end of a phase the agent ticks its box in section 7, updates this status line, writes notes for the next phase in section 10, and stops for the owner to check. A new session starts by reading this file, sections 7 and 10 first.
+**Working agreement:** at the end of a phase the agent ticks its box in section 7, updates this status line, writes notes for the next phase in section 10, and commits the phase. Since 2026-11-29 the owner has asked the agent to commit each finished phase and carry on to the next, stopping only for real decisions. A new session starts by reading this file, sections 7 and 10 first.
 
 Tags:
 - **[Decided]** asked for or agreed by the owner.
@@ -322,7 +322,7 @@ The first-run screen's hook install is added in phase 10. The GitHub sidebar ent
 - [x] Phase 1: UI foundation, shell, font and renderer (notes in section 10)
 - [x] Phase 2: Dockview windows (notes in section 10)
 - [x] Phase 3: Durable storage and APIs (notes in section 10)
-- [ ] Phase 4: Rename, modals, layout restore
+- [x] Phase 4: Rename, modals, layout restore (notes in section 10)
 - [ ] Phase 5: Settings store
 - [ ] Phase 6: Settings page and themes
 - [ ] Phase 6a: Memory and CPU readings
@@ -539,3 +539,42 @@ Done in phase 1 (see below).
 - On `{t:'taken'}` or close code 4001, show "Opened elsewhere" with **Take over** (reconnect) instead of treating it as an exit.
 - Rename uses `PATCH`, with an empty name going back to the command. Reorder by dragging uses `PUT /api/groups/order`.
 - `POST /api/groups` already creates the first terminal; the client doesn't need a second call.
+
+### Phase 4 results (2026-11-29)
+
+**Built**
+- **Titles follow the command:** the app polls `/api/state` every 3 s while the page is visible, and right away when it becomes visible again. A window running vim is titled `vim` within a few seconds.
+- **Rename** (`src/components/inline-edit.js`: Enter or leaving the field saves, Esc cancels):
+  - Group: click the selected group in the sidebar, or the group name in the header, or use the group menu's "Rename". In collapsed mode, a click only selects.
+  - Window: double-click the tab title. An empty name goes back to the command title.
+- **Closing a window** calls the running check. It closes at once when idle; otherwise a modal names what is running ("Still running: vim").
+- **Deleting a group** opens the modal at once and fills in each window's status ("running vim" or "idle") from `/api/groups/:id/running`. The delete button waits for that check.
+- **Start directory:** the group menu's "Start directory…" opens a dialog. Server errors such as "directory not found" show inline. The header shows the group's directory, and a missing-directory notice appears in the header when a terminal is added.
+- **Layouts** are saved to the server 600 ms after the last change. On open, the page's in-memory layout is used, else the server's `group.layout`; `sync()` then adds and removes panels to match the sessions.
+- **Group order:** drag groups in the sidebar, with a drop line above or below. Saved with `PUT /api/groups/order`.
+- **"Opened elsewhere":** on `{t:'taken'}` or close code 4001, the terminal shows an overlay with **Take over**, which resets the terminal and reconnects.
+- Optimistic rename and reorder bump the load counter, so a poll already in flight can't undo them.
+
+**Checked** on the copy (port 8792):
+- titles change on their own: `bash` → `vim`
+- the close modal for vim; an idle window closes without a modal
+- window rename (double-click) and group rename (sidebar and header)
+- a floating layout comes back after a reload
+- reordering by drag (simulated drag events) is saved
+- the directory dialog's error, then saving
+- the delete modal with running and idle windows
+- a second browser tab took the sessions, the first showed "Opened elsewhere", and Take over reconnected with working input
+- `pnpm test` and `pnpm build` pass
+
+**Fixed along the way:** Dockview's floating windows (z-index 999) covered the sidebar's dropdown menu. `.wt-dock { isolation: isolate }` keeps Dockview's z-indexes inside the dock.
+
+**Small gaps left**
+- After renaming a window, keyboard focus doesn't go back to its terminal; click the terminal. Fix it with the leader-key work in phase 7.
+- Each terminal shows its own takeover overlay. One app-wide "Opened elsewhere" banner could replace them later.
+- The shadcn CLI again wrote `from "cn"` and installed `cn` when adding `dialog` and `label`. Fixed as before.
+
+### Notes for phase 5
+- Settings store (server only): `~/.config/web-tmux/settings.json`, or `$XDG_CONFIG_HOME`, with a test override env like `WEB_TMUX_CONFIG_DIR`.
+- Contents now: default start directory, then font size, cursor style, scrollback and shell. Later phases add the theme (6), memory threshold (6a), leader and bindings (7), and hook choices (9). Validate each key, keep unknown keys out, and write atomically.
+- Start directory order becomes: group directory, then the Settings default, then `~` (`startDir()` in `termux.js`).
+- Terminal options apply to new terminals. Scrollback maps to tmux `history-limit`, and shell to the command `new-session` runs. Font size and cursor style are client-side xterm options, so expose them in `/api/state` or `/api/settings` for the terminal pane to read.
