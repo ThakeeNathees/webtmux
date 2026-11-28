@@ -27,7 +27,7 @@ A browser GUI for many terminal sessions at once. Terminals are grouped by task,
 - Linux. macOS should work but is untested; memory readings there are approximate.
 - Node.js 22 and pnpm 9 or newer.
 - tmux 3.2 or newer.
-- A desktop browser. Chrome and Chromium are tested.
+- A desktop browser. Developed and tested in Chrome; other Chromium-based browsers should work, Firefox is untested.
 - Optional: the GitHub CLI (`gh`), signed in, for the GitHub page.
 - Optional: Claude Code or Cursor (`cursor-agent`), for agent status.
 
