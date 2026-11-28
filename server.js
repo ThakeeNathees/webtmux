@@ -20,22 +20,12 @@ module.exports = {
   runtimePaths: termux.runtimePaths,
 };
 
-function bindClient(session, ws) {
-  // One viewer per session: the newest takes it, and the old one is told why before it closes.
-  for (const old of session.clients) {
-    if (old.readyState === 1) old.send(JSON.stringify({ t: 'taken' }));
-    old.close(4001, 'opened elsewhere');
-  }
-  session.clients.clear();
-  termux.detach(session);
-  session.clients.add(ws);
-  termux.hideStatus(session.id); // sessions made before the status line was turned off
-  const snap = termux.capture(session.id);
-  if (snap) ws.send(snap);
+// Starts a `tmux attach` client in a pty for the session, feeding its output to the viewers.
+function attach(session, size) {
   const attached = pty.spawn('tmux', ['-S', termux.socketPath(), 'attach', '-t', session.id], {
     name: 'xterm-256color',
-    cols: 80,
-    rows: 24,
+    cols: size ? size.cols : 80,
+    rows: size ? size.rows : 24,
     cwd: os.homedir(),
     env: termux.tmuxEnv(),
   });
@@ -50,13 +40,38 @@ function bindClient(session, ws) {
   attached.onExit(() => {
     if (session.pty === attached) session.pty = null;
     if (session.dead || attached.detaching) return;
+    // A Ctrl+C typed before tmux puts its terminal in raw mode becomes SIGINT and kills the attach
+    // client, not the session. If the session is still there, attach again instead of ending it.
+    if (session.clients.size && termux.sessionAlive(session.id) && (attached.retries || 0) < 3) {
+      const again = attach(session, { cols: attached.cols, rows: attached.rows });
+      again.retries = (attached.retries || 0) + 1;
+      return;
+    }
     termux.endSession(session);
   });
+  return attached;
+}
+
+function bindClient(session, ws) {
+  // One viewer per session: the newest takes it, and the old one is told why before it closes.
+  for (const old of session.clients) {
+    if (old.readyState === 1) old.send(JSON.stringify({ t: 'taken' }));
+    old.close(4001, 'opened elsewhere');
+  }
+  session.clients.clear();
+  termux.detach(session);
+  session.clients.add(ws);
+  termux.hideStatus(session.id); // sessions made before the status line was turned off
+  const snap = termux.capture(session.id);
+  if (snap) ws.send(snap);
+  attach(session);
   ws.on('message', (data, isBinary) => {
     if (session.dead) return;
     try {
       if (isBinary) {
-        if (session.pty) session.pty.write(Buffer.from(data).toString('utf8'));
+        const text = Buffer.from(data).toString('utf8');
+        if (session.pty) session.pty.write(text);
+        termux.noteInput(session, text);
         return;
       }
       const msg = JSON.parse(data.toString('utf8'));

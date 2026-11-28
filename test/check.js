@@ -48,6 +48,12 @@ const path = require('path');
 process.env.WEB_TMUX_STATE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'web-tmux-test-'));
 // Same for settings: never the owner's ~/.config.
 process.env.WEB_TMUX_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'web-tmux-config-'));
+// And for agent hooks: every test server runs the hook auto-update at boot, so without these it would
+// rewrite the owner's real ~/.claude/settings.json and ~/.cursor/hooks.json once hooks are installed.
+const hookHome = fs.mkdtempSync(path.join(os.tmpdir(), 'web-tmux-hooks-'));
+process.env.WEB_TMUX_CLAUDE_SETTINGS = path.join(hookHome, 'claude', 'settings.json');
+process.env.WEB_TMUX_CURSOR_HOOKS = path.join(hookHome, 'cursor', 'hooks.json');
+process.env.WEB_TMUX_DATA_DIR = path.join(hookHome, 'data');
 
 function tmux(socket, args) {
   return spawnSync('tmux', ['-S', socket, ...args], { encoding: 'utf8', timeout: 3000 });
@@ -601,8 +607,203 @@ async function leaderCheck() {
   assert.deepEqual(keyDefaults.checkBindings({ close: 'q' }).value, {}, 'defaults are not stored');
 }
 
+// Phase 9: the hook script, run directly against a web-tmux-named tmux server.
+async function hookScriptCheck() {
+  const hooks = require('../src/lib/hooks');
+  hooks.writeScript();
+  const script = hooks.scriptPath();
+  assert.ok(script.startsWith(hookHome), 'script goes to the test data dir');
+  const sock = runtimePaths(8797).socket;
+  const legacy = runtimePaths(8797).legacySocket;
+  const foreign = path.join(os.tmpdir(), `not-web-tmux-${process.pid}.sock`);
+  for (const sk of [sock, legacy, foreign]) tmux(sk, ['kill-server']);
+  try {
+    for (const sk of [sock, legacy, foreign]) assert.equal(tmux(sk, ['new-session', '-d', '-s', 'h', 'sh']).status, 0);
+    const pane = (sk) => tmux(sk, ['display', '-p', '-t', 'h', '#{pane_id}']).stdout.trim();
+    const state = (sk) => tmux(sk, ['show-options', '-p', '-v', '-t', 'h', '@wt_state']).stdout.trim();
+    const run = (agent, event, payload, env) => {
+      const t = Date.now();
+      const r = spawnSync(script, [agent, event], {
+        input: JSON.stringify(payload), encoding: 'utf8', timeout: 5000,
+        env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env },
+      });
+      assert.equal(r.status, 0, `${agent} ${event} exit ${r.status}`);
+      assert.equal(r.stdout, '', 'prints nothing');
+      return Date.now() - t;
+    };
+    const inPane = (sk) => ({ TMUX: `${sk},1,0`, TMUX_PANE: pane(sk) });
+
+    run('claude', 'UserPromptSubmit', { prompt: 'x' }, inPane(sock));
+    assert.equal(state(sock), 'working');
+    run('claude', 'PermissionRequest', { tool_name: 'AskUserQuestion' }, inPane(sock));
+    assert.equal(state(sock), 'needs');
+    run('claude', 'Stop', { background_tasks: [{ id: 'b', status: 'running' }] }, inPane(sock));
+    assert.equal(state(sock), 'working', 'Stop with running background tasks stays working');
+    run('claude', 'Stop', { background_tasks: [], last_assistant_message: 'quote "cursor_version": 1 inside text' }, inPane(sock));
+    assert.equal(state(sock), 'done', 'text inside a string value is not a key');
+    run('claude', 'UserPromptSubmit', { cursor_version: '2026.1' }, inPane(sock));
+    assert.equal(state(sock), 'done', 'Claude hooks fired by Cursor are ignored');
+    run('claude', 'StopFailure', {}, inPane(sock));
+    assert.equal(state(sock), 'error');
+    run('cursor', 'beforeSubmitPrompt', {}, inPane(sock));
+    assert.equal(state(sock), 'working');
+    run('cursor', 'stop', { status: 'aborted' }, inPane(sock));
+    run('cursor', 'stop', { status: 'error' }, inPane(sock));
+    assert.equal(state(sock), 'idle', 'aborted then error is an interrupt, not a failure');
+    tmux(sock, ['set-option', '-p', '-t', 'h', '@wt_aborted', '1']);
+    run('cursor', 'stop', { status: 'error' }, inPane(sock));
+    assert.equal(state(sock), 'error');
+    run('cursor', 'stop', { status: 'completed' }, inPane(sock));
+    assert.equal(state(sock), 'done');
+    assert.equal(tmux(sock, ['show-options', '-p', '-v', '-t', 'h', '@wt_agent']).stdout.trim(), 'cursor');
+    // The legacy socket name (sessions from before phase 3) works too.
+    run('claude', 'UserPromptSubmit', {}, inPane(legacy));
+    assert.equal(state(legacy), 'working');
+    // A pane in someone else's tmux is left alone, and quickly.
+    const took = run('claude', 'UserPromptSubmit', {}, inPane(foreign));
+    assert.equal(state(foreign), '');
+    assert.ok(took < 1500, `foreign socket took ${took} ms`);
+    // Outside tmux: exits 0 and prints nothing.
+    run('claude', 'Stop', {}, {});
+    // No TMUX_PANE: found through the parent processes.
+    tmux(sock, ['send-keys', '-t', 'h', `env -u TMUX -u TMUX_PANE sh -c "echo {} | ${script} claude UserPromptSubmit"`, 'Enter']);
+    tmux(sock, ['set-option', '-p', '-t', 'h', '@wt_state', 'idle']);
+    tmux(sock, ['send-keys', '-t', 'h', `env -u TMUX -u TMUX_PANE sh -c "echo {} | ${script} claude UserPromptSubmit"`, 'Enter']);
+    for (let i = 0; i < 30 && state(sock) !== 'working'; i += 1) await wait(100);
+    assert.equal(state(sock), 'working', 'pane found without TMUX_PANE');
+  } finally {
+    for (const sk of [sock, legacy, foreign]) { tmux(sk, ['kill-server']); fs.rmSync(sk, { force: true }); }
+  }
+}
+
+// Phase 9: install and remove through the API, on temp copies of the agents' files.
+async function hookFilesCheck() {
+  const hooks = require('../src/lib/hooks');
+  const claudeFile = process.env.WEB_TMUX_CLAUDE_SETTINGS;
+  const cursorFile = process.env.WEB_TMUX_CURSOR_HOOKS;
+  const cursorTarget = path.join(hookHome, 'dotfiles', 'cursor-hooks.json');
+  fs.mkdirSync(path.dirname(claudeFile), { recursive: true });
+  fs.mkdirSync(path.dirname(cursorFile), { recursive: true });
+  fs.mkdirSync(path.dirname(cursorTarget), { recursive: true });
+  const userClaude = { model: 'opus', statusLine: { type: 'command' }, hooks: { Stop: [{ matcher: '', hooks: [{ type: 'command', command: 'echo user-stop' }] }] } };
+  const userCursor = { version: 1, hooks: { sessionStart: [{ command: 'user-start.sh', timeout: 15 }], beforeSubmitPrompt: [{ command: 'user-submit.sh', timeout: 15 }] } };
+  fs.writeFileSync(claudeFile, JSON.stringify(userClaude, null, 2), { mode: 0o600 });
+  fs.writeFileSync(cursorTarget, JSON.stringify(userCursor, null, 2));
+  fs.symlinkSync(cursorTarget, cursorFile);
+  const ours = (cmd) => typeof cmd === 'string' && cmd.includes(hooks.MARKER);
+
+  const serverPort = 8797;
+  wipe(serverPort);
+  let child = boot(serverPort);
+  try {
+    await waitReady(child);
+    const c = await client(serverPort);
+    let st = (await c.call('GET', '/api/hooks')).body.agents;
+    assert.deepEqual(st.map((a) => [a.agent, a.installed]), [['claude', false], ['cursor', false]]);
+
+    const pv = (await c.call('GET', '/api/hooks/claude/preview?action=install')).body;
+    assert.equal(JSON.parse(pv.before).model, 'opus');
+    assert.ok(pv.after.includes(hooks.MARKER));
+    assert.ok(!JSON.parse(fs.readFileSync(claudeFile, 'utf8')).hooks.UserPromptSubmit, 'preview writes nothing');
+
+    assert.equal((await c.call('POST', '/api/hooks/claude/install')).status, 200);
+    const once = fs.readFileSync(claudeFile, 'utf8');
+    const cl = JSON.parse(once);
+    assert.equal(cl.model, 'opus');
+    assert.deepEqual(cl.statusLine, { type: 'command' });
+    assert.ok(cl.hooks.Stop.some((g) => g.hooks.some((h) => h.command === 'echo user-stop')), 'user hook kept');
+    for (const ev of hooks.CLAUDE_EVENTS) assert.ok(cl.hooks[ev].some((g) => g.hooks.some((h) => ours(h.command))), `${ev} installed`);
+    assert.equal((fs.statSync(claudeFile).mode & 0o777), 0o600, 'file mode kept');
+    assert.ok(fs.readdirSync(path.dirname(claudeFile)).some((n) => n.includes('.web-tmux-backup-')), 'backup written');
+    assert.equal((await c.call('POST', '/api/hooks/claude/install')).status, 200);
+    assert.equal(fs.readFileSync(claudeFile, 'utf8'), once, 'install is idempotent');
+
+    assert.equal((await c.call('POST', '/api/hooks/cursor/install')).status, 200);
+    assert.ok(fs.lstatSync(cursorFile).isSymbolicLink(), 'symlink kept');
+    const cu = JSON.parse(fs.readFileSync(cursorTarget, 'utf8'));
+    assert.equal(cu.hooks.sessionStart[0].command, 'user-start.sh');
+    assert.ok(cu.hooks.beforeSubmitPrompt.some((h) => h.command === 'user-submit.sh'));
+    for (const ev of hooks.CURSOR_EVENTS) assert.ok(cu.hooks[ev].some((h) => ours(h.command)), `cursor ${ev} installed`);
+
+    st = (await c.call('GET', '/api/hooks')).body.agents;
+    assert.ok(st.every((a) => a.installed && a.scriptReady));
+
+    // A file that isn't valid JSON is refused and left byte for byte.
+    const good = fs.readFileSync(claudeFile, 'utf8');
+    fs.writeFileSync(claudeFile, '{ "model": "opus", oops');
+    const refused = await c.call('POST', '/api/hooks/claude/remove');
+    assert.equal(refused.status, 409);
+    assert.equal(fs.readFileSync(claudeFile, 'utf8'), '{ "model": "opus", oops');
+    assert.equal((await c.call('GET', '/api/hooks')).body.agents[0].error !== null, true);
+    fs.writeFileSync(claudeFile, good);
+
+    // Auto-update at start: an old entry is rewritten; a file with no web-tmux entries is not touched.
+    const stale = JSON.parse(good);
+    stale.hooks.Stop.find((g) => g.hooks.some((h) => ours(h.command))).hooks[0].command = `old-script ${hooks.MARKER}`;
+    fs.writeFileSync(claudeFile, JSON.stringify(stale, null, 2));
+    assert.equal((await c.call('POST', '/api/hooks/cursor/remove')).status, 200);
+    const cursorAfterRemove = fs.readFileSync(cursorTarget, 'utf8');
+    assert.deepEqual(JSON.parse(cursorAfterRemove), userCursor, 'remove leaves exactly the user entries');
+    await stop(child);
+    child = boot(serverPort);
+    await waitReady(child);
+    assert.match(child.readLog(), /updated hooks for claude/);
+    assert.ok(!fs.readFileSync(claudeFile, 'utf8').includes('old-script'));
+    assert.equal(fs.readFileSync(cursorTarget, 'utf8'), cursorAfterRemove, 'cursor file not touched');
+
+    // Status reaches /api/state, the owner seeing Done clears it, and Ctrl+C clears Working.
+    const c2 = await client(serverPort);
+    const g = (await c2.call('POST', '/api/groups', { name: 'agents' })).body;
+    const sid = g.session.id;
+    const paneId = tmux(runtimePaths(serverPort).socket, ['display', '-p', '-t', sid, '#{pane_id}']).stdout.trim();
+    spawnSync(hooks.scriptPath(), ['claude', 'Stop'], {
+      input: '{}', env: { PATH: process.env.PATH, TMUX: `${runtimePaths(serverPort).socket},1,0`, TMUX_PANE: paneId },
+    });
+    let s;
+    for (let i = 0; i < 30; i += 1) {
+      s = (await c2.call('GET', '/api/state')).body.sessions.find((x) => x.id === sid);
+      if (s.status.state === 'done') break;
+      await wait(200);
+    }
+    assert.deepEqual([s.status.state, s.status.agent], ['done', 'claude']);
+    assert.ok(s.status.at > 0);
+    assert.equal((await c2.call('POST', `/api/sessions/${sid}/ack`)).body.status.state, 'idle');
+    spawnSync(hooks.scriptPath(), ['claude', 'UserPromptSubmit'], {
+      input: '{}', env: { PATH: process.env.PATH, TMUX: `${runtimePaths(serverPort).socket},1,0`, TMUX_PANE: paneId },
+    });
+    for (let i = 0; i < 30; i += 1) {
+      s = (await c2.call('GET', '/api/state')).body.sessions.find((x) => x.id === sid);
+      if (s.status.state === 'working') break;
+      await wait(200);
+    }
+    assert.equal(s.status.state, 'working');
+    const sock2 = new WebSocket(c2.ws(sid), { headers: c2.wsHeaders });
+    await new Promise((resolve, reject) => { sock2.on('open', resolve); sock2.on('error', reject); });
+    sock2.send(Buffer.from('\x03'));
+    for (let i = 0; i < 30; i += 1) {
+      s = (await c2.call('GET', '/api/state')).body.sessions.find((x) => x.id === sid);
+      if (s.status.state === 'idle') break;
+      await wait(100);
+    }
+    sock2.close();
+    assert.ok(s, 'a Ctrl+C right after connecting must not end the session (it reattaches)');
+    assert.equal(s.status.state, 'idle', 'Ctrl+C in a working window shows Idle');
+    assert.match(await shellRun(c2.ws(sid), c2.wsHeaders, 'echo R_$((1+1))', 'R_2'), /R_2/);
+    assert.ok((await c2.call('GET', '/api/hooks')).body.agents[0].lastEvent > 0, 'last event per agent');
+
+    // Remove Claude: only the user's original content remains.
+    assert.equal((await c2.call('POST', '/api/hooks/claude/remove')).status, 200);
+    assert.deepEqual(JSON.parse(fs.readFileSync(claudeFile, 'utf8')), userClaude);
+  } finally {
+    await stop(child);
+    wipe(serverPort);
+  }
+}
+
 (async () => {
   try {
+    await hookScriptCheck();
+    await hookFilesCheck();
     await leaderCheck();
     await usageCheck();
     await settingsCheck();
@@ -613,6 +814,7 @@ async function leaderCheck() {
   } finally {
     fs.rmSync(process.env.WEB_TMUX_STATE_DIR, { recursive: true, force: true });
     fs.rmSync(process.env.WEB_TMUX_CONFIG_DIR, { recursive: true, force: true });
+    fs.rmSync(hookHome, { recursive: true, force: true });
   }
 })().catch((err) => {
   console.error(err);

@@ -3,6 +3,7 @@
 const termux = require('./termux');
 const settings = require('./settings');
 const usage = require('./usage');
+const hooks = require('./hooks');
 
 const SMALL_BODY = 4 * 1024;
 const LAYOUT_BODY = termux.MAX_LAYOUT_BYTES + 1024;
@@ -71,6 +72,14 @@ const routes = [
   ['PATCH', /^\/api\/sessions\/([a-f0-9]{16})$/, async ([id], req) => termux.updateSession(id, await readBody(req))],
   ['DELETE', /^\/api\/sessions\/([a-f0-9]{16})$/, ([id]) => termux.deleteSession(id)],
   ['GET', /^\/api\/sessions\/([a-f0-9]{16})\/running$/, ([id]) => termux.sessionRunning(id)],
+  ['POST', /^\/api\/sessions\/([a-f0-9]{16})\/ack$/, ([id]) => termux.ackSession(id)],
+  ['GET', /^\/api\/hooks$/, () => ({ status: 200, body: { agents: hooks.status(termux.lastHookEvents()) } })],
+  ['GET', /^\/api\/hooks\/(claude|cursor)\/preview$/, ([agent], req) => {
+    const action = new URL(req.url, 'http://x').searchParams.get('action') === 'remove' ? 'remove' : 'install';
+    return hooks.preview(agent, action);
+  }],
+  ['POST', /^\/api\/hooks\/(claude|cursor)\/install$/, ([agent]) => hooks.install(agent)],
+  ['POST', /^\/api\/hooks\/(claude|cursor)\/remove$/, ([agent]) => hooks.remove(agent)],
 ];
 
 async function handleApi(req, res) {

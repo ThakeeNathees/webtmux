@@ -1,6 +1,6 @@
 # UI redesign plan
 
-**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1–8 done and committed on 2026-11-29. Next: phase 9. Progress is the checklist under the table in section 7.
+**Status: final, approved by the owner on 2026-11-29.** Phase 0 (verification): the agent's part was done on 2026-11-29. The owner's keyboard checks are still open (section 10). They don't block anything: the leader is built in phase 7, and `Ctrl+W` is a known gap. Phases 1–9 done and committed on 2026-11-29. Next: phase 10. Progress is the checklist under the table in section 7.
 
 **Working agreement:** at the end of a phase the agent ticks its box in section 7, updates this status line, writes notes for the next phase in section 10, and commits the phase. Since 2026-11-29 the owner has asked the agent to commit each finished phase and carry on to the next, stopping only for real decisions. A new session starts by reading this file, sections 7 and 10 first.
 
@@ -235,6 +235,7 @@ Claude Code 2.1.332, cursor-agent 2026.11.22-e9042b2, tmux 3.5a, with project-le
 | Cursor also runs Claude hooks (double firing) | Verified |
 | Claude permission wait: `PermissionRequest`, then `Notification` about 6 s later | Verified |
 | Cursor permission wait | No prompt appeared, commands ran automatically. Not tested |
+| Cursor in print mode (`cursor-agent -p`), phase 9 | Only `sessionEnd` fires (payload has `final_status`); `beforeSubmitPrompt` and `stop` fire in interactive runs only. Hook commands run through a shell, with `TMUX_PANE` set |
 | Claude interrupt (Esc, Ctrl-C) | No `Stop` fires |
 | Cursor interrupt | `stop` `aborted`, then `stop` `error` about 20 ms later |
 | Claude `StopFailure` | Could not be reproduced |
@@ -316,8 +317,8 @@ The first-run screen's hook install is added in phase 10. The GitHub sidebar ent
   - [x] Leader in Firefox: skipped by the owner on 2026-11-29 (Firefox is not a target for now)
   - [ ] Non-US layout: **owner**, optional
   - [ ] `Ctrl+W` in a tab, an app window, and fullscreen with Keyboard Lock: **owner**
-  - [ ] Claude `StopFailure`: not reproducible on demand, moved to phase 9
-  - [ ] Cursor permission wait: moved to phase 9
+  - [ ] Claude `StopFailure`: still not reproducible on demand (phase 9); mapped to Error anyway
+  - [ ] Cursor permission wait: not retested in phase 9 (needs an interactive Cursor run with approval on); Cursor still shows no Needs you
   - [ ] macOS memory readings: not testable on Linux, moved to phase 6a
 - [x] Phase 1: UI foundation, shell, font and renderer (notes in section 10)
 - [x] Phase 2: Dockview windows (notes in section 10)
@@ -329,7 +330,7 @@ The first-run screen's hook install is added in phase 10. The GitHub sidebar ent
 - [x] Phase 6b: Memory indicator UI (notes in section 10)
 - [x] Phase 7: Leader key and bindings (notes in section 10)
 - [x] Phase 8: Palette, badge, shortcut editor, first run (notes in section 10)
-- [ ] Phase 9: Agent hooks and status
+- [x] Phase 9: Agent hooks and status (notes in section 10)
 - [ ] Phase 10: Status indicators UI
 - [ ] Phase 11: GitHub integration
 - [ ] Phase 12: GitHub page
@@ -796,3 +797,69 @@ Done in phase 1 (see below).
 - Follow section 5: a web-tmux-owned script in `~/.local/share/web-tmux/` that always exits 0, prints nothing, exits at once unless the pane belongs to web-tmux's socket, and times out quickly. Settings entries guard with `[ -x … ]`. Touch only web-tmux entries, keep a backup, refuse files that can't be parsed, and offer a preview before installing.
 - Auto-update at start only rewrites files that already contain web-tmux entries.
 - Status comes from `@wt_state` set per pane; the server reads it in the 2 s poll (`list-panes -F '#{@wt_state}'`).
+
+### Phase 9 results (2026-11-29)
+
+**Nothing was installed into the owner's real files.** `~/.claude/settings.json` and `~/.cursor/hooks.json` kept their modification times, and `~/.local/share/web-tmux` was not created. Every test and copy server ran with `WEB_TMUX_CLAUDE_SETTINGS`, `WEB_TMUX_CURSOR_HOOKS` and `WEB_TMUX_DATA_DIR` pointing at temp directories. `test/check.js` sets them at the top. Keep doing this in phase 10: Install on a copy without them would write the real files.
+
+**Built** (`src/lib/hooks.js`)
+- **Script** `~/.local/share/web-tmux/hook.sh` (POSIX sh, no jq), written by temp file and rename:
+  - It always exits 0, prints nothing, and drains stdin.
+  - It does nothing unless `$TMUX` names `web-tmux-<uid>-*.sock`, or the legacy `web-termux-<uid>-*.sock`.
+  - Without `TMUX_PANE`, it walks up to 8 parent processes and checks up to 4 web-tmux sockets.
+  - tmux calls are wrapped in `timeout 2` where that exists.
+  - It sets the pane options `@wt_state`, `@wt_agent` and `@wt_at` (epoch seconds).
+  - JSON keys are matched as `"key":`, so text inside string values can't fool it.
+- **Mapping**, as in section 5:
+  - Claude events carrying `cursor_version` are ignored.
+  - Claude `Stop` with a non-empty `background_tasks` stays working.
+  - Cursor `stop` aborted then error within 2 s goes to idle (`@wt_aborted`).
+- **Entries:**
+  - Claude: `UserPromptSubmit`, `PostToolUse`, `PermissionRequest`, `Stop`, `StopFailure`, `SessionEnd`, each as `{matcher:"*", hooks:[{type:"command", command, timeout:5}]}`.
+  - Cursor: `beforeSubmitPrompt`, `stop`, `sessionEnd`, each as `{command, timeout:5}`.
+  - The command is `[ -x '<script>' ] && '<script>' <agent> <event> >/dev/null 2>&1; exit 0 # web-tmux-hook`. Entries are found by the `# web-tmux-hook` marker.
+- **File edits:**
+  - Only marker entries change, and install is "remove ours, then add" (idempotent).
+  - Remove drops only groups and event keys that it emptied.
+  - Unparseable files get 409 and are left byte for byte.
+  - Edits write through symlinks, keep the file mode, re-read just before writing, keep 3 timestamped backups (`*.web-tmux-backup-*`), and end with a trailing newline.
+- **Auto-update at boot:** only where marker entries already exist, and only when the content changes. It logs `updated hooks for …`.
+- **Server:**
+  - The 2 s `list-panes` poll reads `@wt_state/@wt_agent/@wt_at`, and each session in `/api/state` has `status: {state, agent, at}`, where state is `idle`, `working`, `needs`, `done` or `error`.
+  - `POST /api/sessions/:id/ack` turns Done or Error into Idle.
+  - Interrupt fallback: an input frame that is exactly Esc, or contains Ctrl+C, in a working window sets Idle.
+- **API:**
+  - `GET /api/hooks` returns `{agents: [{agent, label, file, exists, error, installed, script, scriptReady, lastEvent}]}`.
+  - `GET /api/hooks/:agent/preview?action=install|remove` returns `{before, after}`.
+  - `POST /api/hooks/:agent/install|remove`.
+
+**Bug fixed (it predates this phase):** a Ctrl+C sent right after a terminal connected reached the `tmux attach` client before tmux put its terminal in raw mode. It became SIGINT, killed the attach client, and the app showed the live session as exited. Now, if the attach client exits while the session still exists, the server reattaches (up to 3 times).
+
+**Checked**
+- `pnpm test`:
+  - **The script, run directly:** every mapping, a Stop with running tasks, a quote inside text, `cursor_version`, Cursor aborted then error, a foreign socket untouched and quick, no `TMUX` exiting 0, the legacy socket, and finding the pane without `TMUX_PANE`.
+  - **Install and remove through the API on temp files:**
+    - a preview writes nothing
+    - the user's own Claude and Cursor hooks and keys are kept; the mode is kept; a backup is written; install is idempotent; the symlink stays a symlink
+    - invalid JSON is refused unchanged; remove leaves exactly the user's original entries
+    - auto-update rewrote a stale entry and didn't touch a file without entries
+  - **Status in `/api/state`:** ack, Ctrl+C moving Working to Idle (and the session surviving the early Ctrl+C), and the last event per agent.
+- **End to end:**
+  - `claude --settings <temp> --model haiku -p …` in a web-tmux terminal moved it to `done`, agent `claude`.
+  - `cursor-agent -p … --trust` in a scratch folder with project hooks moved it to `idle`, agent `cursor` (only `sessionEnd` fires in print mode).
+  - `--trust` may have recorded the scratch folder as trusted in Cursor's config.
+- `pnpm build` passes.
+
+### Notes for phase 10
+- **Hook cards** in Settings ("Agent hooks"), one per agent:
+  - file path, installed or not, a parse error if any, and the last event time
+  - Install and Remove buttons that open a preview modal (before and after, or a diff) on first install and on remove
+  - text saying that agents already running pick up hooks only after they restart, and that hooks run for every Claude or Cursor session on the machine but act only inside web-tmux windows
+- **Indicators:**
+  - Window tab: Done is a red dot, Needs you an amber pulsing dot, Error a warning icon, Working a small spinner, Idle nothing.
+  - Sidebar group: the most urgent state across its windows, in the order Needs you, Error, Done, Working.
+- **Clearing:**
+  - While the page is visible, POST `ack` when a Done or Error window is focused. Don't raise Done or Error for the focused window while the page is visible; ack right away instead.
+  - While the page is hidden, keep them, and clear the focused one on return.
+- **First-run screen:** add an optional "Install hooks" step.
+- **Polling:** `/api/state` every 3 s is fine for status. Consider 1 s while any window is working.

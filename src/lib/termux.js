@@ -7,12 +7,16 @@ const os = require('os');
 const path = require('path');
 const settings = require('./settings');
 const usage = require('./usage');
+const hooks = require('./hooks');
 
 const MAX_BUFFER = 256 * 1024;
 const MAX_SESSIONS = 24;
 const MAX_GROUPS = 40;
 const MAX_LAYOUT_BYTES = 64 * 1024;
 const MAX_DIR = 4096;
+
+// Agent states the hook script may set; anything else reads as idle.
+const STATES = new Set(['idle', 'working', 'needs', 'done', 'error']);
 
 // Shells count as "idle" when they are the pane's process and have no other children.
 const SHELLS = new Set(['bash', 'zsh', 'fish', 'sh', 'dash', 'ksh', 'mksh', 'tcsh', 'csh', 'nu', 'xonsh', 'elvish']);
@@ -125,9 +129,11 @@ function runTmux(args) {
   return r.stdout;
 }
 
-// Lists live panes: session name, pane pid, foreground command. Null-safe for "no server".
+// Lists live panes: session name, pane pid, foreground command, and the agent status the hook
+// script sets (@wt_state, @wt_agent, @wt_at). Null-safe for "no server".
 function listPanes(socketPath = rt.socketPath) {
-  const r = spawnSync('tmux', ['-S', socketPath, 'list-panes', '-a', '-F', '#{session_name}\t#{pane_pid}\t#{pane_current_command}'], {
+  const fmt = '#{session_name}\t#{pane_pid}\t#{pane_current_command}\t#{@wt_state}\t#{@wt_agent}\t#{@wt_at}';
+  const r = spawnSync('tmux', ['-S', socketPath, 'list-panes', '-a', '-F', fmt], {
     encoding: 'utf8',
     timeout: 3000,
     env: tmuxEnv(),
@@ -136,8 +142,12 @@ function listPanes(socketPath = rt.socketPath) {
   if (r.status === 0) {
     const panes = new Map();
     for (const line of r.stdout.split('\n')) {
-      const [id, pid, command] = line.split('\t');
-      if (id && !panes.has(id)) panes.set(id, { pid: Number(pid), command: command || '' });
+      const [id, pid, command, state, agent, at] = line.split('\t');
+      if (id && !panes.has(id)) {
+        panes.set(id, {
+          pid: Number(pid), command: command || '', state: STATES.has(state) ? state : 'idle', agent: agent || '', at: Number(at) || 0,
+        });
+      }
     }
     return panes;
   }
@@ -245,6 +255,7 @@ function load() {
 function newSession(id, groupId, name, pane) {
   return {
     id, groupId, name, command: pane ? pane.command : '', pid: pane ? pane.pid : 0,
+    state: pane ? pane.state : 'idle', agent: pane ? pane.agent : '', stateAt: pane ? pane.at : 0,
     clients: new Set(), pty: null, dead: false,
   };
 }
@@ -351,7 +362,41 @@ function sessionView(s) {
   return {
     id: s.id, groupId: s.groupId, name: s.name, command: s.command,
     title: s.name || s.command || 'shell',
+    status: { state: s.state || 'idle', agent: s.agent || null, at: s.stateAt || null },
   };
+}
+
+// Sets a window's agent state from the server side (interrupt fallback, or the owner seeing Done).
+function setState(id, state) {
+  const session = rt.sessions.get(id);
+  if (!session || !STATES.has(state)) return false;
+  try { runTmux(['set-option', '-p', '-t', id, '@wt_state', state]); } catch (_) { return false; }
+  session.state = state;
+  return true;
+}
+
+// The window was seen: Done and Error go back to Idle. Needs-you and Working are left alone.
+function ackSession(id) {
+  const session = rt.sessions.get(id);
+  if (!session) return { status: 404, body: { error: 'missing' } };
+  if (session.state === 'done' || session.state === 'error') setState(id, 'idle');
+  return { status: 200, body: sessionView(session) };
+}
+
+// Claude sends no hook on Esc or Ctrl+C; when one is typed into a working window, show Idle. The
+// next hook event corrects it if the agent is still running.
+function noteInput(session, text) {
+  if (session.state !== 'working') return;
+  if (text === '\x1b' || text.includes('\x03')) setState(session.id, 'idle');
+}
+
+// Last hook event time per agent, across windows, for the hook cards.
+function lastHookEvents() {
+  const out = {};
+  for (const s of rt.sessions.values()) {
+    if (s.agent && s.stateAt && (!out[s.agent] || s.stateAt > out[s.agent])) out[s.agent] = s.stateAt;
+  }
+  return out;
 }
 
 function groupView(g) {
@@ -580,6 +625,9 @@ function poll() {
     if (!pane) { endSession(session); continue; }
     session.command = pane.command;
     session.pid = pane.pid;
+    session.state = pane.state;
+    session.agent = pane.agent;
+    session.stateAt = pane.at;
   }
 }
 
@@ -591,6 +639,8 @@ function boot(port) {
   rt.booted = true;
   settings.loadSettings();
   load();
+  const updated = hooks.autoUpdate();
+  if (updated.length) process.stdout.write(`web-tmux: updated hooks for ${updated.join(', ')}\n`);
   const timer = setInterval(poll, 2000);
   timer.unref();
   usage.startUsage(() => ({ panes: listPanes(), sessions: [...rt.sessions.values()] }));
@@ -598,6 +648,11 @@ function boot(port) {
 
 function detachAll() {
   for (const session of rt.sessions.values()) detach(session);
+}
+
+function sessionAlive(id) {
+  const r = spawnSync('tmux', ['-S', rt.socketPath, 'has-session', '-t', `=${id}`], { timeout: 3000, env: tmuxEnv() });
+  return r.status === 0;
 }
 
 function getSession(id) {
@@ -609,5 +664,6 @@ module.exports = {
   tmuxEnv, capture, hideStatus, boot, detachAll, getSession, endSession,
   snapshot, createGroup, updateGroup, setLayout, setGroupOrder, deleteGroup,
   createSession, updateSession, deleteSession, sessionRunning, groupRunning, detach,
+  ackSession, noteInput, lastHookEvents, sessionAlive,
   socketPath: () => rt.socketPath,
 };
