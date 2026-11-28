@@ -1,156 +1,122 @@
-/* Layout lives here: left rail of groups, right side is the terminal grid. */
-:root {
-  --bg: #12151a;
-  --rail: #0c0e12;
-  --ink: #d7dbe2;
-  --muted: #8b93a1;
-  --line: #2c3340;
-  --select: #1c2836;
-  --mark: #8aa4c2;
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* Themes are token sets selected by <html data-theme="…">. Components only read tokens.
+   A theme covers the app and the terminal (the --term-* tokens, read by terminal-pane.js). */
+@custom-variant dark (&:is([data-theme="dark"] *));
+
+[data-theme="dark"] {
   color-scheme: dark;
+  --radius: 0.5rem;
+
+  /* Layered surfaces: sidebar darkest, canvas, then windows and popovers. */
+  --background: oklch(0.175 0.006 265);
+  --foreground: oklch(0.93 0.006 265);
+  --card: oklch(0.205 0.007 265);
+  --card-foreground: var(--foreground);
+  --popover: oklch(0.225 0.008 265);
+  --popover-foreground: var(--foreground);
+  --primary: oklch(0.72 0.13 255);
+  --primary-foreground: oklch(0.18 0.02 260);
+  --secondary: oklch(0.26 0.008 265);
+  --secondary-foreground: var(--foreground);
+  --muted: oklch(0.25 0.007 265);
+  --muted-foreground: oklch(0.66 0.012 265);
+  --accent: oklch(0.27 0.012 265);
+  --accent-foreground: var(--foreground);
+  --destructive: oklch(0.64 0.2 25);
+  --border: oklch(0.29 0.008 265);
+  --input: oklch(0.31 0.008 265);
+  --ring: oklch(0.72 0.13 255 / 60%);
+  --shadow-window: 0 1px 2px oklch(0 0 0 / 40%), 0 8px 24px -12px oklch(0 0 0 / 60%);
+
+  --sidebar: oklch(0.155 0.006 265);
+  --sidebar-foreground: oklch(0.86 0.008 265);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: oklch(0.23 0.01 265);
+  --sidebar-accent-foreground: oklch(0.96 0.005 265);
+  --sidebar-border: oklch(0.25 0.007 265);
+  --sidebar-ring: var(--ring);
+
+  --term-background: oklch(0.15 0.006 265);
+  --term-foreground: oklch(0.9 0.008 265);
+  --term-cursor: oklch(0.85 0.06 255);
+  --term-selection: oklch(0.38 0.05 255 / 70%);
+  --term-black: #1b1e24;
+  --term-red: #e06c75;
+  --term-green: #98c379;
+  --term-yellow: #e5c07b;
+  --term-blue: #61afef;
+  --term-magenta: #c678dd;
+  --term-cyan: #56b6c2;
+  --term-white: #c8ccd4;
+  --term-bright-black: #5c6370;
+  --term-bright-red: #ef7b84;
+  --term-bright-green: #a9d48a;
+  --term-bright-yellow: #f0cd8c;
+  --term-bright-blue: #7dbff5;
+  --term-bright-magenta: #d48ae9;
+  --term-bright-cyan: #6ccbd6;
+  --term-bright-white: #eceff4;
 }
 
-* { box-sizing: border-box; }
-
-body {
-  margin: 0;
-  height: 100vh;
-  display: grid;
-  grid-template-columns: 15rem 1fr;
-  background: var(--bg);
-  color: var(--ink);
-  font: 15px/1.4 "Segoe UI", system-ui, sans-serif;
+@theme inline {
+  --font-sans: system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-term: var(--term-background);
+  --shadow-window: var(--shadow-window);
 }
 
-#rail {
-  background: var(--rail);
-  border-right: 1px solid var(--line);
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  padding: 0.75rem;
-  gap: 0.75rem;
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html, body {
+    height: 100%;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-size: 13px;
+  }
 }
 
-#add-group, #add-term {
-  display: flex;
-  gap: 0.4rem;
+/* xterm fills its window; the WebGL canvas sits inside .xterm-screen. */
+.xterm {
+  height: 100%;
 }
-
-input, button {
-  font: inherit;
-  color: var(--ink);
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: 2px;
+.xterm .xterm-viewport {
+  background-color: transparent !important;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
 }
-
-input {
-  min-width: 0;
-  flex: 1;
-  padding: 0.35rem 0.5rem;
-}
-
-button { padding: 0.35rem 0.6rem; cursor: pointer; }
-button:hover { border-color: var(--mark); }
-
-:focus-visible { outline: 2px solid var(--mark); outline-offset: 2px; }
-
-#rail .note { margin: 0; color: var(--muted); }
-
-#groups {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  overflow: auto;
-}
-
-.group {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-.group button.pick {
-  flex: 1;
-  text-align: left;
-  border-color: transparent;
-  background: transparent;
-}
-
-.group[aria-current="true"] button.pick {
-  background: var(--select);
-  box-shadow: inset 2px 0 var(--mark);
-}
-
-.group button.x {
-  border: 0;
-  color: var(--muted);
-  padding: 0.2rem 0.4rem;
-}
-
-main {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-
-#bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0.6rem 0.8rem;
-  border-bottom: 1px solid var(--line);
-}
-
-h1 {
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 600;
-}
-
-#grid {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  display: grid;
-  gap: 0.5rem;
-  padding: 0.5rem;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 40rem), 1fr));
-  grid-auto-rows: minmax(18rem, 1fr);
-  align-content: stretch;
-}
-
-#grid p.empty {
-  margin: 0.5rem;
-  color: var(--muted);
-}
-
-.pane {
-  display: flex;
-  flex-direction: column;
-  min-height: 16rem;
-  min-width: 0;
-  border: 1px solid var(--line);
-  background: #0e1014;
-}
-
-.pane header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.25rem 0.5rem;
-  color: var(--muted);
-  border-bottom: 1px solid var(--line);
-}
-
-.pane .screen {
-  flex: 1;
-  min-height: 0;
-  padding: 0.25rem;
-}
-
-.xterm { height: 100%; }

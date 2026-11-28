@@ -144,7 +144,7 @@ function load() {
     live = listIds();
   } catch (err) {
     const missing = err.code === 'ENOENT';
-    process.stderr.write(missing ? 'web-termux: tmux not installed\n' : `web-termux: tmux: ${err.message}\n`);
+    process.stderr.write(missing ? 'web-tmux: tmux not installed\n' : `web-tmux: tmux: ${err.message}\n`);
   }
   const keep = new Set();
   for (const g of Array.isArray(data.groups) ? data.groups : []) {
@@ -206,6 +206,7 @@ function spawnSession(groupId, name) {
   const shell = process.env.SHELL || '/bin/bash';
   runTmux(['new-session', '-d', '-s', id, '-c', os.homedir(), shell]);
   try { runTmux(['set-option', '-t', id, 'history-limit', '2000']); } catch (_) { /* default is enough */ }
+  hideStatus(id);
   // Without this, xterm.js turns the wheel into Up/Down keys and the shell walks its history.
   try { runTmux(['set-option', '-t', id, 'mouse', 'on']); } catch (_) { /* wheel stays as arrow keys */ }
   // tmux drops OSC 8 hyperlinks unless told the outer terminal supports them. Fixed index: no duplicates.
@@ -214,6 +215,11 @@ function spawnSession(groupId, name) {
   rt.sessions.set(id, session);
   save();
   return session;
+}
+
+// The window title bar replaces tmux's status line, so it is turned off per session.
+function hideStatus(id) {
+  try { runTmux(['set-option', '-t', id, 'status', 'off']); } catch (_) { /* status line stays visible */ }
 }
 
 function capture(id) {
@@ -306,7 +312,7 @@ function getSession(id) {
 
 module.exports = {
   allow, pushChunk, cookieToken, sameToken, clamp, MAX_BUFFER, runtimePaths,
-  tmuxEnv, capture, boot, detachAll, getSession, endSession,
+  tmuxEnv, capture, hideStatus, boot, detachAll, getSession, endSession,
   snapshot, createGroup, deleteGroup, createSession, deleteSession, detach,
   socketPath: () => rt.socketPath,
 };

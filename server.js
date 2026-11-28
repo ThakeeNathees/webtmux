@@ -25,6 +25,7 @@ function bindClient(session, ws) {
   session.clients.clear();
   termux.detach(session);
   session.clients.add(ws);
+  termux.hideStatus(session.id); // sessions made before the status line was turned off
   const snap = termux.capture(session.id);
   if (snap) ws.send(snap);
   const attached = pty.spawn('tmux', ['-S', termux.socketPath(), 'attach', '-t', session.id], {
@@ -125,7 +126,7 @@ function main() {
     process.on('SIGTERM', stop);
     process.on('SIGINT', stop);
     server.listen(port, HOST, () => {
-      console.log(`web-termux http://${HOST}:${port}`);
+      console.log(`web-tmux http://${HOST}:${port}`);
     });
   });
 }

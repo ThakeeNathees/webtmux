@@ -1,8 +1,22 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import GroupRail from './group-rail';
+import { Plus } from 'lucide-react';
+import AppSidebar from './app-sidebar';
 import TerminalGrid from './terminal-grid';
+import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 
 async function api(path, opts, retry) {
   const res = await fetch(path, opts);
@@ -16,10 +30,18 @@ async function api(path, opts, retry) {
   return body;
 }
 
+const json = (body) => ({
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
 export default function TerminalApp() {
   const [state, setState] = useState({ groups: [], sessions: [] });
   const [current, setCurrent] = useState(null);
   const [note, setNote] = useState('');
+  const [removing, setRemoving] = useState(null);
+  const [termName, setTermName] = useState('');
   const currentRef = useRef(null);
   const loadGen = useRef(0);
   currentRef.current = current;
@@ -35,68 +57,108 @@ export default function TerminalApp() {
     setCurrent(next);
   }
 
+  // Runs an action and shows its error in the header instead of failing silently.
+  const run = (fn) => async (...args) => {
+    setNote('');
+    try { await fn(...args); } catch (err) { setNote(err.message); }
+  };
+
   useEffect(() => { load().catch((err) => setNote(err.message)); }, []);
 
   const group = state.groups.find((g) => g.id === current) || null;
+  const removingSessions = removing ? state.sessions.filter((s) => s.groupId === removing.id) : [];
+
+  const addGroup = run(async () => {
+    const created = await api('/api/groups', json({}));
+    await load(created.id);
+  });
+
+  const addTerminal = run(async () => {
+    await api('/api/sessions', json({ groupId: currentRef.current, name: termName }));
+    setTermName('');
+    await load(currentRef.current);
+  });
+
+  const confirmRemove = run(async () => {
+    const g = removing;
+    setRemoving(null);
+    await api(`/api/groups/${g.id}`, { method: 'DELETE' });
+    await load(currentRef.current === g.id ? null : currentRef.current);
+  });
 
   return (
-    <>
-      <aside id="rail">
-        <button type="button" id="add-group" onClick={async () => {
-          setNote('');
-          try {
-            const created = await api('/api/groups', {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: '{}',
-            });
-            await load(created.id);
-          } catch (err) {
-            setNote(err.message);
-          }
-        }}>Add group</button>
-        {note ? <p className="note">{note}</p> : null}
-        <GroupRail
-          groups={state.groups}
-          current={current}
-          onSelect={setCurrent}
-          onRemove={async (g) => {
-            if (!confirm(`Close every terminal in ${g.name}?`)) return;
-            await api(`/api/groups/${g.id}`, { method: 'DELETE' });
-            await load(currentRef.current === g.id ? null : currentRef.current);
-          }}
-        />
-      </aside>
-      <main>
-        <header id="bar">
-          <h1 id="title">{group ? group.name : 'No group'}</h1>
-          <form id="add-term" hidden={!group} onSubmit={async (ev) => {
-            ev.preventDefault();
-            const input = ev.target.elements.name;
-            await api('/api/sessions', {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ groupId: currentRef.current, name: input.value }),
-            });
-            input.value = '';
-            await load(currentRef.current);
-          }}>
-            <input name="name" placeholder="Terminal name" autoComplete="off" maxLength={40} />
-            <button type="submit">Add terminal</button>
-          </form>
+    <SidebarProvider className="h-svh">
+      <AppSidebar
+        groups={state.groups}
+        sessions={state.sessions}
+        current={current}
+        onSelect={setCurrent}
+        onAdd={addGroup}
+        onRemove={setRemoving}
+      />
+      <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
+        <header className="flex h-11 shrink-0 items-center gap-2 border-b px-2">
+          <SidebarTrigger className="text-muted-foreground" />
+          <div className="mx-1 h-4 w-px bg-border" />
+          <h1 className="truncate text-sm font-semibold">{group ? group.name : 'No group'}</h1>
+          {note && <p className="truncate text-xs text-destructive" role="alert">{note}</p>}
+          {group && (
+            <form
+              className="ml-auto flex items-center gap-1.5"
+              onSubmit={(ev) => { ev.preventDefault(); addTerminal(); }}
+            >
+              <Input
+                value={termName}
+                onChange={(ev) => setTermName(ev.target.value)}
+                placeholder="Name (optional)"
+                aria-label="Terminal name"
+                autoComplete="off"
+                maxLength={40}
+                className="h-7 w-40 text-xs"
+              />
+              <Button type="submit" size="sm" className="h-7 gap-1 px-2.5 text-xs">
+                <Plus className="size-3.5" />
+                Terminal
+              </Button>
+            </form>
+          )}
         </header>
         <TerminalGrid
           group={group}
           sessions={state.sessions}
-          onClose={async (session) => {
+          onAddGroup={addGroup}
+          onAddTerminal={addTerminal}
+          onClose={run(async (session) => {
             await api(`/api/sessions/${session.id}`, { method: 'DELETE' });
             setState((s) => ({ ...s, sessions: s.sessions.filter((x) => x.id !== session.id) }));
-          }}
+          })}
           onExit={(session) => {
             setState((s) => ({ ...s, sessions: s.sessions.filter((x) => x.id !== session.id) }));
           }}
         />
-      </main>
-    </>
+      </SidebarInset>
+
+      <AlertDialog open={!!removing} onOpenChange={(open) => { if (!open) setRemoving(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {removing?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {removingSessions.length
+                ? 'These terminals will be closed, and anything running in them stops:'
+                : 'This group has no terminals.'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {removingSessions.length > 0 && (
+            <ul className="max-h-40 overflow-auto rounded-md border bg-muted/40 px-3 py-2 font-mono text-xs">
+              {removingSessions.map((s) => <li key={s.id} className="truncate py-0.5">{s.name}</li>)}
+            </ul>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={confirmRemove}>Delete group</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </SidebarProvider>
   );
 }
