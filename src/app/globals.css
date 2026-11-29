@@ -289,3 +289,10 @@
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
 }
+
+/* iOS zooms the page when a field with text under 16px gets focus. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]) {
+    font-size: 16px !important;
+  }
+}

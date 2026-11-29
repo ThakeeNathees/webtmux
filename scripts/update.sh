@@ -17,6 +17,10 @@ if [[ -z "${PORT+x}" ]]; then
   PORT="${existing:-8787}"
 fi
 
+if [[ -z "${WEB_TMUX_HOST+x}" ]]; then
+  WEB_TMUX_HOST="$(sed -n 's/^Environment=WEB_TMUX_HOST=//p' "$UNIT_FILE" | head -n 1)"
+fi
+
 if [[ -d "$ROOT/.git" ]]; then
   git -C "$ROOT" pull --ff-only
 fi

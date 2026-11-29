@@ -6,12 +6,20 @@ import { Button } from '@/components/ui/button';
 import '@xterm/xterm/css/xterm.css';
 import { createHold, drainHold, pushHold } from '@/lib/hold-output';
 import { TERMINAL_FONT, loadTerminalFont, terminalTheme } from '@/lib/terminal-theme';
+import { swipeToScroll } from '@/lib/touch-scroll';
 
 const DEFAULT_OPTIONS = { fontSize: 13, cursorStyle: 'block', cursorBlink: true, theme: 'dark' };
 
 // One terminal connected to one tmux session. The window chrome (title, close, drag) is the dock's tab.
 // The effect depends only on the session id: renaming or moving the window never reconnects.
-export default function TerminalPane({ session, panelApi, onExit, options = DEFAULT_OPTIONS, shown = true }) {
+// The phone layout also passes `touch`, a `controlRef` for its key bar, and `transformInput` for its Ctrl key.
+export default function TerminalPane({
+  session, panelApi, onExit, options = DEFAULT_OPTIONS, shown = true, touch = false, controlRef, transformInput,
+}) {
+  const transformRef = useRef(transformInput);
+  transformRef.current = transformInput;
+  // The phone's connection dropped (screen locked, Wi-Fi changed).
+  const [lost, setLost] = useState(false);
   const screenRef = useRef(null);
   const onExitRef = useRef(onExit);
   onExitRef.current = onExit;
@@ -154,21 +162,50 @@ export default function TerminalPane({ session, panelApi, onExit, options = DEFA
           else pushHold(holdRef.current, bytes);
         });
         sock.addEventListener('close', (ev) => {
-          if (!gone && ws === sock && ev.code === 4001) setTaken(true);
+          if (gone || ws !== sock) return;
+          if (ev.code === 4001) { sock.closedByOther = true; setTaken(true); }
+          else if (touch && !exited) setLost(true);
         });
       };
-      connectRef.current = () => {
+      connectRef.current = (focus = !touch) => { // on a phone, focusing opens the keyboard
         setTaken(false);
+        setLost(false);
         holdRef.current = createHold();
         term.reset(); // the server replays the screen on attach
         connect();
-        term.focus();
+        if (focus) term.focus();
       };
       connect();
       applyShown();
-      subs.push(term.onData((data) => {
+      const sendInput = (data) => {
         if (ws && ws.readyState === 1) ws.send(new TextEncoder().encode(data));
-      }));
+      };
+      subs.push(term.onData((data) => sendInput(transformRef.current ? transformRef.current(data) : data)));
+      if (controlRef) {
+        controlRef.current = {
+          send: sendInput,
+          applicationCursor: () => term.modes.applicationCursorKeysMode,
+          toggleKeyboard: () => {
+            if (document.activeElement === term.textarea) term.blur();
+            else term.focus();
+          },
+        };
+      }
+      if (touch) subs.push(swipeToScroll(screen, term, sendInput));
+      // Coming back to this device takes the terminal back from the other one, and on a phone also
+      // reconnects after a locked screen. Only on return, so two open devices don't fight over it.
+      const onReturn = () => {
+        if (document.hidden || exited || !ws || ws.readyState < 2) return;
+        if (ws.closedByOther || touch) connectRef.current?.(false);
+      };
+      document.addEventListener('visibilitychange', onReturn);
+      window.addEventListener('focus', onReturn);
+      subs.push({
+        dispose: () => {
+          document.removeEventListener('visibilitychange', onReturn);
+          window.removeEventListener('focus', onReturn);
+        },
+      });
       subs.push(term.onResize(sendSize));
       ro = new ResizeObserver(fitSafe);
       ro.observe(screen);
@@ -180,6 +217,7 @@ export default function TerminalPane({ session, panelApi, onExit, options = DEFA
       ro?.disconnect();
       ws?.close();
       connectRef.current = null;
+      if (controlRef) controlRef.current = null;
       termRef.current = null;
       fitRef.current = null;
       applyShownRef.current = null;
@@ -216,7 +254,14 @@ export default function TerminalPane({ session, panelApi, onExit, options = DEFA
 
   return (
     <div className="relative h-full w-full bg-term px-2 pt-1.5 pb-1">
-      <div className="h-full w-full" ref={screenRef} />
+      {/* isolate: xterm's layers carry z-index, and would otherwise sit above the overlays and eat their clicks. */}
+      <div className={touch ? 'isolate h-full w-full touch-none' : 'isolate h-full w-full'} ref={screenRef} />
+      {lost && !taken && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background/80">
+          <p className="text-sm text-muted-foreground">Disconnected</p>
+          <Button size="sm" onClick={() => connectRef.current?.()}>Reconnect</Button>
+        </div>
+      )}
       {taken && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background/80 backdrop-blur-[2px]">
           <MonitorUp className="size-5 text-muted-foreground" />

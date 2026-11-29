@@ -17,8 +17,15 @@ if ! systemctl --user is-active --quiet "$UNIT_NAME.service" && port_in_use; the
   exit 1
 fi
 
+if [[ -n "${WEB_TMUX_HOST:-}" && "$WEB_TMUX_HOST" != 127.0.0.1 ]] \
+  && ! node -e "process.exit(require('./src/lib/auth').hasPassword() ? 0 : 1)"; then
+  echo "webtmux: set a password first: node scripts/set-password.js" >&2
+  exit 1
+fi
+
 pnpm install
-pnpm build
+# Next rejects a preset NODE_ENV and sets production itself.
+env -u NODE_ENV pnpm build
 write_unit
 systemctl --user daemon-reload
 systemctl --user enable "$UNIT_NAME.service"

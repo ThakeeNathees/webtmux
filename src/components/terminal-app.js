@@ -8,6 +8,8 @@ import InlineEdit from './inline-edit';
 import SettingsPage from './settings-page';
 import CommandPalette from './command-palette';
 import KeyHints from './key-hints';
+import MobileApp from './mobile-app';
+import { usePhone } from '@/hooks/use-phone';
 import keyDefaults from '@/lib/key-defaults';
 import { createLeader } from '@/lib/keys.mjs';
 import { focusDirection, moveDirection } from '@/lib/dock-nav';
@@ -47,6 +49,8 @@ async function api(path, opts, retry) {
     await res.body?.cancel();
     return api(path, opts, true);
   }
+  // Another device after a server restart: its cookie is stale, so log in again.
+  if (res.status === 401) window.location.assign('/login');
   if (res.status === 204) return null;
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || 'request failed');
@@ -88,6 +92,7 @@ export default function TerminalApp() {
   const [leaderState, setLeaderState] = useState('idle');
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [activeId, setActiveId] = useState(null); // focused window in the group on screen
+  const phone = usePhone();
   const [visible, setVisible] = useState(true);
   const acking = useRef(new Set());
   const busyRef = useRef(false);
@@ -366,124 +371,34 @@ export default function TerminalApp() {
     }
   };
 
-  return (
-    <SidebarProvider className="h-svh">
-      <AppSidebar
-        groups={state.groups}
-        sessions={state.sessions}
-        current={current}
-        editing={editing}
-        onEdit={setEditing}
-        onSelect={(id) => { setEditing(null); setView('terminals'); setCurrent(id); }}
-        settingsOpen={view === 'settings'}
-        usage={state.usage}
-        memoryThreshold={prefs?.memoryThreshold}
-        onOpenSettings={openSettings}
-        onAdd={addGroup}
-        onRename={renameGroup}
-        onSetDir={(g) => setDirFor({ group: g, value: g.dir || '', error: '' })}
-        onRemove={requestRemove}
-        onReorder={reorderGroups}
-      />
-      <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
-        {view === 'settings' && (
-          <>
-            <header className="flex h-11 shrink-0 items-center gap-2 border-b px-2">
-              <SidebarTrigger className="text-muted-foreground" />
-              <div className="mx-1 h-4 w-px bg-border" />
-              <h1 className="text-sm font-semibold">Settings</h1>
-              {note && <p className="truncate text-xs text-destructive" role="alert">{note}</p>}
-            </header>
-            <SettingsPage settings={prefs} defaults={defaults} onChange={changeSettings} />
-          </>
-        )}
-        {/* Terminals stay mounted (hidden) while Settings is open, so they don't reconnect. */}
-        <div className={view !== 'terminals' ? 'hidden' : 'contents'}>
-        <header className="flex h-11 shrink-0 items-center gap-2 border-b px-2">
-          <SidebarTrigger className="text-muted-foreground" />
-          <div className="mx-1 h-4 w-px bg-border" />
-          {group && editing === `header:${group.id}` ? (
-            <InlineEdit
-              value={group.name}
-              className="h-7 w-56 text-sm font-semibold"
-              onSave={(name) => { setEditing(null); if (name) renameGroup(group, name); }}
-              onCancel={() => setEditing(null)}
-            />
-          ) : (
-            <h1
-              className={group ? 'cursor-text truncate rounded px-1 text-sm font-semibold hover:bg-accent' : 'truncate text-sm font-semibold'}
-              title={group ? 'Click to rename' : undefined}
-              onClick={() => group && setEditing(`header:${group.id}`)}
-            >
-              {group ? group.name : 'No group'}
-            </h1>
-          )}
-          {group?.dir && <span className="truncate font-mono text-[11px] text-muted-foreground">{group.dir}</span>}
-          {note && <p className="truncate text-xs text-destructive" role="alert">{note}</p>}
-          {group && (
-            <Button type="button" size="sm" className="ml-auto h-7 gap-1 px-2.5 text-xs" onClick={addTerminal}>
-              <Plus className="size-3.5" />
-              Terminal
-            </Button>
-          )}
-        </header>
-        <TerminalArea
-          group={group}
-          groups={state.groups}
-          live={view === 'terminals'}
-          sessions={state.sessions}
-          onAddGroup={addGroup}
-          onAddTerminal={addTerminal}
-          onClose={requestClose}
-          onCloseGroup={requestCloseGroup}
-          onRename={renameSession}
-          onLayout={saveLayout}
-          options={terminalOptions}
-          dock={dockSettings}
-          onApi={(api) => {
-            dockApi.current = api;
-            setActiveId(api.activePanel?.id || null);
-            if (!dockHooks.current.has(api)) {
-              dockHooks.current.add(api);
-              api.onDidActivePanelChange((e) => {
-                if (dockApi.current !== api) return;
-                setActiveId(e?.panel?.id || null);
-              });
-            }
-            const id = pendingFocus.current;
-            if (id) setTimeout(() => { pendingFocus.current = null; api.getPanel(id)?.api.setActive(); }, 0);
-          }}
-          onCreateGroup={createFirstGroup}
-          leaderLabel={keyDefaults.leaderLabel(prefs?.leader)}
-          onOpenHooks={openSettings}
-          placementRef={placementRef}
-          onExit={(session) => {
-            setState((s) => ({ ...s, sessions: s.sessions.filter((x) => x.id !== session.id) }));
-          }}
-        />
-        </div>
-      </SidebarInset>
+  // Phone actions give back what they made, so the phone can open it.
+  const phoneAddGroup = async () => {
+    setNote('');
+    try {
+      const created = await api('/api/groups', send('POST', {}));
+      await load(created.id);
+      if (created.error) setNote(created.error);
+      return created;
+    } catch (err) { setNote(err.message); return null; }
+  };
+  const phoneAddTerminal = async (groupId) => {
+    setNote('');
+    try {
+      const made = await api('/api/sessions', send('POST', { groupId }));
+      await load(groupId);
+      if (made.notice) setNote(made.notice);
+      return made;
+    } catch (err) { setNote(err.message); return null; }
+  };
+  const onExit = (session) => {
+    setState((s) => ({ ...s, sessions: s.sessions.filter((x) => x.id !== session.id) }));
+  };
 
-      <CommandPalette
-        open={paletteOpen}
-        onOpenChange={setPaletteOpen}
-        groups={state.groups}
-        sessions={state.sessions}
-        actions={paletteActions}
-        onGroup={(id) => { setEditing(null); setView('terminals'); setCurrent(id); }}
-        onWindow={goToWindow}
-      />
+  if (phone === null) return null;
 
-      {/* Waiting for the key after the leader: the key hint popup, or a small badge when hints are off
-          (and in repeat mode). Both float over the terminals without taking focus. */}
-      {leaderState === 'leader' && prefs?.keyHints !== false && <KeyHints leader={prefs?.leader} bindings={prefs?.bindings} />}
-      {leaderState !== 'idle' && !(leaderState === 'leader' && prefs?.keyHints !== false) && (
-        <div className="pointer-events-none fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-full border bg-popover/95 px-3 py-1.5 font-mono text-xs text-popover-foreground shadow-lg backdrop-blur animate-in fade-in-0 zoom-in-95">
-          <span className="size-1.5 animate-pulse rounded-full bg-primary" />
-          {leaderState === 'leader' ? `${keyDefaults.leaderLabel(prefs?.leader)} …` : 'h j k l to keep moving'}
-        </div>
-      )}
-
+  // Confirmations and forms that both layouts use.
+  const dialogs = (
+    <>
       {/* Close a window that still runs something. */}
       <AlertDialog open={!!closing} onOpenChange={(open) => { if (!open) setClosing(null); }}>
         <AlertDialogContent>
@@ -577,6 +492,154 @@ export default function TerminalApp() {
           </form>
         </DialogContent>
       </Dialog>
+    </>
+  );
+
+  if (phone) {
+    return (
+      <>
+        <MobileApp
+          state={state}
+          note={note}
+          options={terminalOptions}
+          defaults={defaults}
+          onLoadDefaults={run(async () => { if (!defaults) setDefaults((await api('/api/settings')).defaults); })}
+          onChangeSettings={changeSettings}
+          onViewing={(groupId, sessionId) => {
+            if (groupId) { currentRef.current = groupId; setCurrent(groupId); }
+            setActiveId(sessionId);
+          }}
+          onAddGroup={phoneAddGroup}
+          onAddTerminal={phoneAddTerminal}
+          onRenameGroup={renameGroup}
+          onRenameSession={renameSession}
+          onSetDir={(g) => setDirFor({ group: g, value: g.dir || '', error: '' })}
+          onRemoveGroup={requestRemove}
+          onCloseSession={requestClose}
+          onExit={onExit}
+        />
+        {dialogs}
+      </>
+    );
+  }
+
+  return (
+    <SidebarProvider className="h-svh">
+      <AppSidebar
+        groups={state.groups}
+        sessions={state.sessions}
+        current={current}
+        editing={editing}
+        onEdit={setEditing}
+        onSelect={(id) => { setEditing(null); setView('terminals'); setCurrent(id); }}
+        settingsOpen={view === 'settings'}
+        usage={state.usage}
+        memoryThreshold={prefs?.memoryThreshold}
+        onOpenSettings={openSettings}
+        onAdd={addGroup}
+        onRename={renameGroup}
+        onSetDir={(g) => setDirFor({ group: g, value: g.dir || '', error: '' })}
+        onRemove={requestRemove}
+        onReorder={reorderGroups}
+      />
+      <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
+        {view === 'settings' && (
+          <>
+            <header className="flex h-11 shrink-0 items-center gap-2 border-b px-2">
+              <SidebarTrigger className="text-muted-foreground" />
+              <div className="mx-1 h-4 w-px bg-border" />
+              <h1 className="text-sm font-semibold">Settings</h1>
+              {note && <p className="truncate text-xs text-destructive" role="alert">{note}</p>}
+            </header>
+            <SettingsPage settings={prefs} defaults={defaults} onChange={changeSettings} />
+          </>
+        )}
+        {/* Terminals stay mounted (hidden) while Settings is open, so they don't reconnect. */}
+        <div className={view !== 'terminals' ? 'hidden' : 'contents'}>
+        <header className="flex h-11 shrink-0 items-center gap-2 border-b px-2">
+          <SidebarTrigger className="text-muted-foreground" />
+          <div className="mx-1 h-4 w-px bg-border" />
+          {group && editing === `header:${group.id}` ? (
+            <InlineEdit
+              value={group.name}
+              className="h-7 w-56 text-sm font-semibold"
+              onSave={(name) => { setEditing(null); if (name) renameGroup(group, name); }}
+              onCancel={() => setEditing(null)}
+            />
+          ) : (
+            <h1
+              className={group ? 'cursor-text truncate rounded px-1 text-sm font-semibold hover:bg-accent' : 'truncate text-sm font-semibold'}
+              title={group ? 'Click to rename' : undefined}
+              onClick={() => group && setEditing(`header:${group.id}`)}
+            >
+              {group ? group.name : 'No group'}
+            </h1>
+          )}
+          {group?.dir && <span className="truncate font-mono text-[11px] text-muted-foreground">{group.dir}</span>}
+          {note && <p className="truncate text-xs text-destructive" role="alert">{note}</p>}
+          {group && (
+            <Button type="button" size="sm" className="ml-auto h-7 gap-1 px-2.5 text-xs" onClick={addTerminal}>
+              <Plus className="size-3.5" />
+              Terminal
+            </Button>
+          )}
+        </header>
+        <TerminalArea
+          group={group}
+          groups={state.groups}
+          live={view === 'terminals'}
+          sessions={state.sessions}
+          onAddGroup={addGroup}
+          onAddTerminal={addTerminal}
+          onClose={requestClose}
+          onCloseGroup={requestCloseGroup}
+          onRename={renameSession}
+          onLayout={saveLayout}
+          options={terminalOptions}
+          dock={dockSettings}
+          onApi={(api) => {
+            dockApi.current = api;
+            setActiveId(api.activePanel?.id || null);
+            if (!dockHooks.current.has(api)) {
+              dockHooks.current.add(api);
+              api.onDidActivePanelChange((e) => {
+                if (dockApi.current !== api) return;
+                setActiveId(e?.panel?.id || null);
+              });
+            }
+            const id = pendingFocus.current;
+            if (id) setTimeout(() => { pendingFocus.current = null; api.getPanel(id)?.api.setActive(); }, 0);
+          }}
+          onCreateGroup={createFirstGroup}
+          leaderLabel={keyDefaults.leaderLabel(prefs?.leader)}
+          onOpenHooks={openSettings}
+          placementRef={placementRef}
+          onExit={onExit}
+        />
+        </div>
+      </SidebarInset>
+
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        groups={state.groups}
+        sessions={state.sessions}
+        actions={paletteActions}
+        onGroup={(id) => { setEditing(null); setView('terminals'); setCurrent(id); }}
+        onWindow={goToWindow}
+      />
+
+      {/* Waiting for the key after the leader: the key hint popup, or a small badge when hints are off
+          (and in repeat mode). Both float over the terminals without taking focus. */}
+      {leaderState === 'leader' && prefs?.keyHints !== false && <KeyHints leader={prefs?.leader} bindings={prefs?.bindings} />}
+      {leaderState !== 'idle' && !(leaderState === 'leader' && prefs?.keyHints !== false) && (
+        <div className="pointer-events-none fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-full border bg-popover/95 px-3 py-1.5 font-mono text-xs text-popover-foreground shadow-lg backdrop-blur animate-in fade-in-0 zoom-in-95">
+          <span className="size-1.5 animate-pulse rounded-full bg-primary" />
+          {leaderState === 'leader' ? `${keyDefaults.leaderLabel(prefs?.leader)} …` : 'h j k l to keep moving'}
+        </div>
+      )}
+
+      {dialogs}
     </SidebarProvider>
   );
 }

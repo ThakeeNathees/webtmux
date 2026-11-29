@@ -17,6 +17,12 @@ assert.equal(unit.status, 0, unit.stderr);
 assert.match(unit.stdout, /WorkingDirectory=\/home\/webtmux\n/);
 assert.match(unit.stdout, /Environment=NODE_ENV=production\n/);
 assert.match(unit.stdout, /Environment=PORT=9000\n/);
+assert.match(unit.stdout, /Environment=WEB_TMUX_HOST=127\.0\.0\.1\n/);
+const lanUnit = spawnSync('bash', [
+  `${__dirname}/../scripts/common.sh`, 'render-unit',
+  '/home/webtmux', '/usr/bin/node', '9000', '/usr/bin:/bin', '0.0.0.0',
+], { encoding: 'utf8' });
+assert.match(lanUnit.stdout, /Environment=WEB_TMUX_HOST=0\.0\.0\.0\n/);
 assert.match(unit.stdout, /ExecStart=\/usr\/bin\/node server\.js\n/);
 assert.match(unit.stdout, /Restart=on-failure\n/);
 const badPort = spawnSync('bash', [
@@ -25,9 +31,20 @@ const badPort = spawnSync('bash', [
 ], { encoding: 'utf8' });
 assert.notEqual(badPort.status, 0);
 
-function req(method, url, headers) {
-  return { method, url, headers };
+function req(method, url, headers, remoteAddress = '127.0.0.1') {
+  return { method, url, headers, socket: { remoteAddress } };
 }
+
+// Another device: nothing without the cookie, whatever Host it claims.
+const phone = '192.168.1.50';
+const lan = `192.168.1.10:${port}`;
+const cookieHeader = `termux=${token}`;
+assert.equal(allow(req('GET', '/', { host: `127.0.0.1:${port}` }, phone), port, token), false);
+assert.equal(allow({ method: 'GET', url: '/', headers: { host: `127.0.0.1:${port}` } }, port, token), false);
+assert.equal(allow(req('GET', '/api/state', { host: lan, cookie: cookieHeader }, phone), port, token), true);
+assert.equal(allow(req('GET', '/ws?id=1', { host: lan, cookie: cookieHeader, origin: `http://${lan}` }, phone), port, token), true);
+assert.equal(allow(req('GET', '/ws?id=1', { host: lan, cookie: cookieHeader }, phone), port, token), false);
+assert.equal(allow(req('POST', '/api/groups', { host: lan, cookie: cookieHeader, origin: 'http://evil.example' }, phone), port, token), false);
 
 assert.equal(allow(req('GET', '/', { host: `127.0.0.1:${port}` }), port, token), true);
 assert.equal(allow(req('GET', '/', { host: 'evil.com' }), port, token), false);
@@ -832,6 +849,84 @@ async function hookFilesCheck() {
   }
 }
 
+// Network access: another device logs in with the password; a claimed local Host gets it nothing.
+async function lanCheck() {
+  const serverPort = 8795;
+  const address = Object.values(os.networkInterfaces()).flat()
+    .find((a) => a.family === 'IPv4' && !a.internal)?.address;
+  if (!address) { console.log('skipped: network login check (no network address)'); return; }
+  const auth = require('../src/lib/auth');
+
+  // Without a password the server refuses to listen on the network.
+  const refused = boot(serverPort, { WEB_TMUX_HOST: '0.0.0.0' });
+  await new Promise((r) => refused.once('exit', r));
+  assert.notEqual(refused.exitCode, 0);
+  assert.match(refused.readLog(), /set a password/);
+
+  const password = require('crypto').randomBytes(12).toString('hex');
+  await auth.setPassword(password);
+  assert.equal(fs.statSync(auth.authPath()).mode & 0o777, 0o600);
+  assert.ok(!fs.readFileSync(auth.authPath(), 'utf8').includes(password));
+  wipe(serverPort);
+  const child = boot(serverPort, { WEB_TMUX_HOST: '0.0.0.0' });
+  try {
+    await waitReady(child);
+    const base = `http://${address}:${serverPort}`;
+    const get = (url, headers) => fetch(`${base}${url}`, { headers, redirect: 'manual' });
+    const login = (value, headers = {}) => fetch(`${base}/login`, {
+      method: 'POST', redirect: 'manual', headers, body: new URLSearchParams({ password: value }),
+    });
+
+    const front = await get('/');
+    assert.equal(front.status, 303);
+    assert.equal(front.headers.get('location'), '/login');
+    assert.equal(front.headers.get('set-cookie'), null);
+    assert.equal((await get('/login')).status, 200);
+    const api = await get('/api/state');
+    assert.equal(api.status, 401);
+    assert.equal(api.headers.get('set-cookie'), null);
+
+    // fetch won't send a made-up Host, so use http directly.
+    for (const url of ['/', '/api/state']) {
+      const spoofed = await new Promise((resolve, reject) => {
+        require('http').get({ host: address, port: serverPort, path: url, headers: { host: `127.0.0.1:${serverPort}` } }, resolve).on('error', reject);
+      });
+      spoofed.resume();
+      assert.notEqual(spoofed.statusCode, 200);
+      assert.equal(spoofed.headers['set-cookie'], undefined);
+    }
+
+    assert.equal((await login(password, { origin: 'http://evil.example' })).status, 403);
+    const wrong = await login('not-the-password');
+    assert.equal(wrong.status, 401);
+    assert.equal(wrong.headers.get('set-cookie'), null);
+    const right = await login(password, { origin: base });
+    assert.equal(right.status, 303);
+    const cookie = right.headers.get('set-cookie').split(';')[0];
+    assert.equal((await get('/', { cookie })).status, 200);
+    assert.equal((await get('/api/state', { cookie })).status, 200);
+
+    const made = await fetch(`${base}/api/groups`, {
+      method: 'POST', headers: { cookie, origin: base, 'content-type': 'application/json' }, body: '{}',
+    });
+    assert.equal(made.status, 201);
+    const sid = (await made.json()).session.id;
+    const url = `ws://${address}:${serverPort}/ws?id=${sid}`;
+    assert.match(await shellRun(url, { cookie, origin: base }, 'echo PHONE_$((1+1))', 'PHONE_2'), /PHONE_2/);
+    await assert.rejects(shellRun(url, { origin: base }, 'true', 'x'), /403/);
+
+    // This machine still needs no password.
+    assert.ok((await client(serverPort)).cookie);
+
+    for (let i = 0; i < auth.MAX_TRIES; i += 1) await login('guess');
+    assert.equal((await login(password)).status, 429);
+  } finally {
+    await stop(child);
+    wipe(serverPort);
+    fs.rmSync(auth.authPath(), { force: true });
+  }
+}
+
 (async () => {
   try {
     await hookScriptCheck();
@@ -842,6 +937,7 @@ async function hookFilesCheck() {
     await migrationCheck();
     await corruptStateCheck();
     await mainCheck();
+    await lanCheck();
     console.log('ok');
   } finally {
     fs.rmSync(process.env.WEB_TMUX_STATE_DIR, { recursive: true, force: true });

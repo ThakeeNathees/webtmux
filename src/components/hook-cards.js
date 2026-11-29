@@ -134,9 +134,9 @@ export default function HookCards({ compact = false }) {
     return <div className="px-5 py-4 text-xs text-muted-foreground">{error || 'Loading…'}</div>;
   }
   return (
-    <div className={cn('grid gap-3', compact ? '' : 'p-5 sm:grid-cols-2')}>
+    <div className={cn('grid grid-cols-1 gap-3', compact ? '' : 'p-5 sm:grid-cols-2')}>
       {agents.map((a) => (
-        <div key={a.agent} className="flex flex-col gap-2 rounded-lg border bg-background/50 p-3.5">
+        <div key={a.agent} className="flex min-w-0 flex-col gap-2 rounded-lg border bg-background/50 p-3.5">
           <div className="flex items-center gap-2">
             <Plug className="size-4 text-muted-foreground" />
             <span className="text-sm font-medium">{a.label}</span>

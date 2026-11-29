@@ -8,8 +8,9 @@ const { WebSocketServer } = require('ws');
 const pty = require('node-pty');
 const termux = require('./src/lib/termux');
 const { handleApi } = require('./src/lib/api');
+const auth = require('./src/lib/auth');
 
-const HOST = '127.0.0.1';
+const LOCAL_HOST = '127.0.0.1';
 
 module.exports = {
   allow: termux.allow,
@@ -90,19 +91,28 @@ function bindClient(session, ws) {
 function main() {
   const port = Number(process.env.PORT) || 8787;
   process.env.PORT = String(port);
+  // 0.0.0.0 lets other devices on the network connect, after logging in.
+  const host = process.env.WEB_TMUX_HOST || LOCAL_HOST;
+  if (host !== LOCAL_HOST && !auth.hasPassword()) {
+    console.error(`webtmux: set a password before listening on ${host}: node scripts/set-password.js`);
+    process.exit(1);
+  }
   process.env.WEB_TMUX_TOKEN = crypto.randomBytes(32).toString('hex');
   process.env.NEXT_TELEMETRY_DISABLED = '1';
   termux.boot(port);
 
   const next = require('next');
   const dev = process.env.NODE_ENV !== 'production';
-  const app = next({ dev, hostname: HOST, port });
+  const app = next({ dev, hostname: LOCAL_HOST, port });
   const handle = app.getRequestHandler();
 
   app.prepare().then(() => {
     const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
     // /api and /ws stay here. Next route handlers are bundled apart from this process, so they would not see these tmux sessions.
     const server = http.createServer(async (req, res) => {
+      const local = termux.isLoopback(req);
+      const token = process.env.WEB_TMUX_TOKEN;
+      if (!local && await auth.handleRemote(req, res, token, termux.allow(req, port, token))) return;
       if (await handleApi(req, res)) return;
       if (!termux.allow(req, port, process.env.WEB_TMUX_TOKEN)) {
         res.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
@@ -110,7 +120,7 @@ function main() {
         return;
       }
       const pathname = (req.url || '/').split('?')[0];
-      if (req.method === 'GET' && pathname === '/') {
+      if (local && req.method === 'GET' && pathname === '/') {
         res.setHeader('Set-Cookie', `termux=${process.env.WEB_TMUX_TOKEN}; HttpOnly; SameSite=Strict; Path=/`);
       }
       handle(req, res, parse(req.url, true));
@@ -120,7 +130,8 @@ function main() {
     server.on('upgrade', (req, socket, head) => {
       const pathname = (req.url || '/').split('?')[0];
       if (pathname !== '/ws') {
-        if (nextUpgrade) nextUpgrade(req, socket, head);
+        // Next's own sockets (dev hot reload) check no cookie, so they stay local.
+        if (nextUpgrade && termux.isLoopback(req)) nextUpgrade(req, socket, head);
         else socket.destroy();
         return;
       }
@@ -129,7 +140,7 @@ function main() {
         socket.destroy();
         return;
       }
-      const id = new URL(req.url, `http://${HOST}`).searchParams.get('id');
+      const id = new URL(req.url, `http://${LOCAL_HOST}`).searchParams.get('id');
       const session = termux.getSession(id);
       if (!session) {
         socket.destroy();
@@ -144,8 +155,8 @@ function main() {
     };
     process.on('SIGTERM', stop);
     process.on('SIGINT', stop);
-    server.listen(port, HOST, () => {
-      console.log(`webtmux http://${HOST}:${port}`);
+    server.listen(port, host, () => {
+      console.log(`webtmux http://${host}:${port}`);
     });
   });
 }

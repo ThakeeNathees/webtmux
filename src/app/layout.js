@@ -6,7 +6,12 @@ import { readTheme } from '@/lib/settings';
 
 export const metadata = { title: 'webtmux' };
 
-export const viewport = { width: 'device-width', initialScale: 1 };
+export const viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+  interactiveWidget: 'resizes-content', // Android: the keyboard shrinks the page instead of covering it
+};
 
 // Rendered per request, so the first paint already uses the saved theme (no flash on load).
 export const dynamic = 'force-dynamic';

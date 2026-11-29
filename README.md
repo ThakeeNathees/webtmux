@@ -1,6 +1,6 @@
 # webtmux
 
-A browser GUI for many terminal sessions at once. Terminals are grouped by task, for example a coding agent and a reviewing agent working on one issue. Each terminal is a window you can dock, tab, float and maximize. Sessions live in tmux, so they keep running when the browser closes.
+A browser GUI for many terminal sessions at once, on your computer and your phone. Terminals are grouped by task, for example a coding agent and a reviewing agent working on one issue. Each terminal is a window you can dock, tab, float and maximize. Sessions live in tmux, so they keep running when the browser closes.
 
 ![Workspace: several windows in one group, with agent status in the tabs and the sidebar](docs/screenshots/workspace.jpg)
 
@@ -18,6 +18,7 @@ A browser GUI for many terminal sessions at once. Terminals are grouped by task,
 - **Keyboard first.** A leader key (`Ctrl+;`), then one key, as in tmux or vim. There's also a command palette to jump to any group or window. All keys can be changed.
 - **Memory and CPU.** Machine memory in the sidebar, which turns red above a threshold you set. Memory and CPU per group.
 - **Themes.** Dark and light, covering the app and the terminals.
+- **Phone access.** Optional, with a password: a touch layout for the same live terminals. See [Use it from your phone](#use-it-from-your-phone).
 
 ![Command palette](docs/screenshots/palette.jpg)
 
@@ -26,13 +27,13 @@ A browser GUI for many terminal sessions at once. Terminals are grouped by task,
 - Linux. macOS should work but is untested; memory readings there are approximate.
 - Node.js 22 and pnpm 9 or newer.
 - tmux 3.2 or newer.
-- A desktop browser. Developed and tested in Chrome; other Chromium-based browsers should work, Firefox is untested.
+- A desktop or phone browser. The desktop layout was developed and tested in Chrome; other Chromium-based browsers should work, Firefox is untested.
 - Optional: Claude Code or Cursor (`cursor-agent`), for agent status.
 
 ## Install and run
 
 ```sh
-git clone <this repository> webtmux
+git clone https://github.com/ThakeeNathees/webtmux.git
 cd webtmux
 scripts/install.sh     # build, install a user service, and start it on boot
 scripts/update.sh      # pull, rebuild, and restart
@@ -45,7 +46,40 @@ To run it once in the foreground instead: `pnpm install`, `pnpm build`, then `pn
 
 For development, `pnpm dev` runs the same server with hot reload. `pnpm test` runs the test suite. It starts its own servers on ports 8791–8799 and uses temporary files only. It can't run while `pnpm dev` is running in the same folder (Next.js allows one dev server per folder).
 
+## Use it from your phone
+
+Other devices on your network can connect after logging in with a password. By default none can.
+
+1. Set a password (6 characters or more):
+
+   ```sh
+   node scripts/set-password.js
+   ```
+
+2. Install, or reinstall, with network access on:
+
+   ```sh
+   WEB_TMUX_HOST=0.0.0.0 scripts/install.sh
+   ```
+
+3. Find this machine's IP address (on Linux, `ip -4 addr`), open `http://<that address>:8787` on the phone, and log in. Both devices must be on the same network, and a firewall must allow the port.
+
+`scripts/update.sh` keeps this setting. Running `scripts/install.sh` without `WEB_TMUX_HOST` turns it off. To run in the foreground instead: `pnpm build`, then `WEB_TMUX_HOST=0.0.0.0 pnpm start`. Read [Security](#security) before turning this on.
+
+### On the phone
+
+- **Screens:** a list of groups, then a group's terminals, then one terminal full screen. Back goes up a level. Settings is the gear on the first screen.
+- **Keys:** the keyboard button shows or hides the keyboard. The bar beside it scrolls sideways and has Esc, Tab, Shift+Tab, Ctrl, arrows, Ctrl+C, Enter and a few symbols. Tap Ctrl, then type a letter.
+- **Reading:** swipe to scroll. A− and A+ change the text size.
+- **Logging in again:** needed after the server restarts.
+
+### Switching between devices
+
+Phone and computer show the same live terminals, one viewer at a time. Opening a terminal on one device shows "Opened elsewhere" on the other. Returning to a device (unlocking it, or switching back to the browser) takes the terminal back; if its page never lost focus, press **Take over**. The terminal resizes to the device that holds it.
+
 ## Using it
+
+On a computer:
 
 - **Groups:**
   - "+" next to Groups creates one; it starts with a terminal.
@@ -100,6 +134,7 @@ Agent status is opt-in: Settings → Agent hooks → Install, per agent. Before 
 |---|---|
 | Groups, window names, layouts | `~/.local/state/web-tmux/state-<port>.json` |
 | Settings | `~/.config/web-tmux/settings.json` |
+| Network password (hashed) | `~/.config/web-tmux/auth.json` |
 | Hook script | `~/.local/share/web-tmux/hook.sh` |
 | tmux socket | `/tmp/web-tmux-<uid>-<port>.sock` |
 
@@ -107,8 +142,12 @@ The `XDG_STATE_HOME`, `XDG_CONFIG_HOME` and `XDG_DATA_HOME` variables are respec
 
 ## Security
 
-- The server listens on 127.0.0.1 only and is meant for your own machine. Don't expose it on a network: every terminal is a shell as your user.
+- Every terminal is a shell as your user. By default the server listens on 127.0.0.1 only.
+- With `WEB_TMUX_HOST=0.0.0.0`, other devices need the password; this machine, over 127.0.0.1, doesn't. The server won't start this way without one. It is stored as a salted hash in `~/.config/web-tmux/auth.json`, and failed logins are limited to 10 a minute per address.
+- Network access is plain HTTP, so the password and everything you type can be read by someone who can capture your network's traffic. Use it only on a network you trust, and never forward the port to the internet.
 - API and terminal requests need a random per-start cookie, and requests from other origins are refused.
+- A reverse proxy on the same machine counts as local and skips the password.
+- Changing the password doesn't log devices out until the server restarts.
 - Agent hooks run for every Claude Code or Cursor session on the machine, but only act inside webtmux terminals (see above).
 
 ## Known issues
@@ -117,6 +156,7 @@ The `XDG_STATE_HOME`, `XDG_CONFIG_HOME` and `XDG_DATA_HOME` variables are respec
 - `Ctrl+;` as the leader is confirmed only on the developer's machine. Some input methods use it; you can change the leader in Settings.
 - Cursor shows no "Needs you" state yet, because no hook signal for it was found.
 - macOS memory and CPU readings are approximate and untested.
+- The phone layout has been tested with touch emulation in Chrome, and not across phone models and keyboards.
 
 ## License
 

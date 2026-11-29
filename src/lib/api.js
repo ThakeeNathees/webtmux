@@ -92,7 +92,7 @@ async function handleApi(req, res) {
   const localHost = host === `127.0.0.1:${port}` || host === `localhost:${port}`;
   const localOrigin = origin === `http://127.0.0.1:${port}` || origin === `http://localhost:${port}`;
   // A restarted server mints a new token. The open tab still holds the old cookie, so refresh it here.
-  if (localHost && (!origin || localOrigin)) {
+  if (termux.isLoopback(req) && localHost && (!origin || localOrigin)) {
     res.setHeader('Set-Cookie', `termux=${token}; HttpOnly; SameSite=Strict; Path=/`);
   }
   if (!termux.allow(req, port, token)) {

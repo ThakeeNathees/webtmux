@@ -49,7 +49,25 @@ function sameToken(got, token) {
   return crypto.timingSafeEqual(a, b);
 }
 
+// Judged by the connecting address, never by the Host header, which the client chooses.
+function isLoopback(req) {
+  const address = req.socket?.remoteAddress || '';
+  return address === '::1' || /^(::ffff:)?127\./.test(address);
+}
+
+// Another device must hold the cookie (given out only after a password login) for everything,
+// and any Origin it sends must be the address it connected to.
+function allowRemote(req, token) {
+  if (!sameToken(cookieToken(req.headers.cookie), token)) return false;
+  const host = req.headers.host || '';
+  const origin = req.headers.origin || '';
+  if (!host || (origin && origin !== `http://${host}`)) return false;
+  const pathname = (req.url || '/').split('?')[0];
+  return Boolean(origin) || (req.method === 'GET' && !pathname.startsWith('/ws'));
+}
+
 function allow(req, port, token) {
+  if (!isLoopback(req)) return allowRemote(req, token);
   const host = req.headers.host || '';
   if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return false;
   const origin = req.headers.origin || '';
@@ -115,6 +133,7 @@ function tmuxEnv() {
   delete env.TMUX_PANE;
   delete env.WEB_TMUX_TOKEN;
   delete env.TERMUX_TOKEN;
+  delete env.WEB_TMUX_HOST; // listen address, for webtmux only
   delete env.PORT; // listen port; a shell that inherits it sends its own servers to webtmux's port
   return env;
 }
@@ -665,7 +684,7 @@ function getSession(id) {
 }
 
 module.exports = {
-  allow, pushChunk, cookieToken, sameToken, clamp, MAX_BUFFER, MAX_LAYOUT_BYTES, runtimePaths,
+  allow, isLoopback, pushChunk, cookieToken, sameToken, clamp, MAX_BUFFER, MAX_LAYOUT_BYTES, runtimePaths,
   tmuxEnv, capture, hideStatus, boot, detachAll, getSession, endSession,
   snapshot, createGroup, updateGroup, setLayout, setGroupOrder, deleteGroup,
   createSession, updateSession, deleteSession, sessionRunning, groupRunning, detach,

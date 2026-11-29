@@ -24,7 +24,7 @@ function Section({ id, title, description, children }) {
 function Row({ label, help, error, onReset, children }) {
   return (
     <div className="px-5 py-3.5">
-      <div className="flex items-center justify-between gap-6">
+      <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-sm font-medium">
             {label}
@@ -42,7 +42,7 @@ function Row({ label, help, error, onReset, children }) {
           </div>
           {help && <p className="mt-0.5 text-xs text-muted-foreground">{help}</p>}
         </div>
-        <div className="shrink-0">{children}</div>
+        <div className="max-w-full shrink-0">{children}</div>
       </div>
       {error && <p className="mt-2 text-xs text-destructive" role="alert">{error}</p>}
     </div>
@@ -166,7 +166,7 @@ function ThemeCard({ name, label, icon, active, onClick }) {
   );
 }
 
-export default function SettingsPage({ settings, defaults, onChange }) {
+export default function SettingsPage({ settings, defaults, onChange, phone = false }) {
   const [errors, setErrors] = useState({});
   if (!settings) return null;
 
@@ -183,8 +183,8 @@ export default function SettingsPage({ settings, defaults, onChange }) {
 
   return (
     <div className="min-h-0 flex-1 overflow-auto">
-      <div className="mx-auto flex max-w-2xl flex-col gap-6 px-6 py-8">
-        <div>
+      <div className="mx-auto flex max-w-2xl flex-col gap-6 px-4 py-5 sm:px-6 sm:py-8">
+        <div className={phone ? 'hidden' : undefined}>
           <h1 className="text-lg font-semibold tracking-tight">Settings</h1>
           <p className="text-xs text-muted-foreground">Saved to ~/.config/web-tmux/settings.json.</p>
         </div>
@@ -212,55 +212,57 @@ export default function SettingsPage({ settings, defaults, onChange }) {
           </Row>
         </Section>
 
-        <Section title="Windows" description="Floating size applies when you float a window or open a new floating terminal.">
-          <Row
-            label="New terminal"
-            help="Split commands always open docked in the grid."
-            error={errors.newTerminalPlacement}
-            onReset={reset('newTerminalPlacement')}
-          >
-            <Segmented
-              label="New terminal placement"
-              value={settings.newTerminalPlacement}
-              onChange={(v) => save('newTerminalPlacement', v)}
-              options={[
-                { value: 'docked', label: 'Docked' },
-                { value: 'floating', label: 'Floating' },
-                { value: 'tab', label: 'Tab' },
-              ]}
-            />
-          </Row>
-          <Row label="Floating width" error={errors.floatingWidth} onReset={reset('floatingWidth')}>
-            <div className="flex items-center gap-2">
-              <DraftInput
-                error={errors.floatingWidth}
-                type="number"
-                min={320}
-                max={1600}
-                value={settings.floatingWidth}
-                aria-label="Floating window width"
-                onCommit={(v) => save('floatingWidth', Number(v))}
-                className="w-24 tabular-nums"
+        <div className={phone ? 'hidden' : undefined}>
+          <Section title="Windows" description="Floating size applies when you float a window or open a new floating terminal.">
+            <Row
+              label="New terminal"
+              help="Split commands always open docked in the grid."
+              error={errors.newTerminalPlacement}
+              onReset={reset('newTerminalPlacement')}
+            >
+              <Segmented
+                label="New terminal placement"
+                value={settings.newTerminalPlacement}
+                onChange={(v) => save('newTerminalPlacement', v)}
+                options={[
+                  { value: 'docked', label: 'Docked' },
+                  { value: 'floating', label: 'Floating' },
+                  { value: 'tab', label: 'Tab' },
+                ]}
               />
-              <span className="text-xs text-muted-foreground">px</span>
-            </div>
-          </Row>
-          <Row label="Floating height" error={errors.floatingHeight} onReset={reset('floatingHeight')}>
-            <div className="flex items-center gap-2">
-              <DraftInput
-                error={errors.floatingHeight}
-                type="number"
-                min={200}
-                max={1200}
-                value={settings.floatingHeight}
-                aria-label="Floating window height"
-                onCommit={(v) => save('floatingHeight', Number(v))}
-                className="w-24 tabular-nums"
-              />
-              <span className="text-xs text-muted-foreground">px</span>
-            </div>
-          </Row>
-        </Section>
+            </Row>
+            <Row label="Floating width" error={errors.floatingWidth} onReset={reset('floatingWidth')}>
+              <div className="flex items-center gap-2">
+                <DraftInput
+                  error={errors.floatingWidth}
+                  type="number"
+                  min={320}
+                  max={1600}
+                  value={settings.floatingWidth}
+                  aria-label="Floating window width"
+                  onCommit={(v) => save('floatingWidth', Number(v))}
+                  className="w-24 tabular-nums"
+                />
+                <span className="text-xs text-muted-foreground">px</span>
+              </div>
+            </Row>
+            <Row label="Floating height" error={errors.floatingHeight} onReset={reset('floatingHeight')}>
+              <div className="flex items-center gap-2">
+                <DraftInput
+                  error={errors.floatingHeight}
+                  type="number"
+                  min={200}
+                  max={1200}
+                  value={settings.floatingHeight}
+                  aria-label="Floating window height"
+                  onCommit={(v) => save('floatingHeight', Number(v))}
+                  className="w-24 tabular-nums"
+                />
+                <span className="text-xs text-muted-foreground">px</span>
+              </div>
+            </Row>
+          </Section>
+        </div>
 
         <Section title="Terminal" description="Font and cursor apply right away. The rest applies to new terminals.">
           <Row
@@ -276,7 +278,7 @@ export default function SettingsPage({ settings, defaults, onChange }) {
               aria-label="Start directory"
               spellCheck={false}
               onCommit={(v) => save('startDir', v.trim() || null)}
-              className="w-64 font-mono"
+              className="w-64 max-w-full font-mono"
             />
           </Row>
           <Row label="Shell" help="Empty means $SHELL." error={errors.shell} onReset={reset('shell')}>
@@ -287,14 +289,14 @@ export default function SettingsPage({ settings, defaults, onChange }) {
               aria-label="Shell"
               spellCheck={false}
               onCommit={(v) => save('shell', v.trim() || null)}
-              className="w-64 font-mono"
+              className="w-64 max-w-full font-mono"
             />
           </Row>
           <Row label="Font size" error={errors.fontSize} onReset={reset('fontSize')}>
             <Stepper label="font size" value={settings.fontSize} min={8} max={32} onChange={(v) => save('fontSize', v)} />
           </Row>
           <Row label="Cursor" error={errors.cursorStyle || errors.cursorBlink} onReset={reset('cursorStyle')}>
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-4">
               <Segmented
                 label="Cursor style"
                 value={settings.cursorStyle}
@@ -333,9 +335,11 @@ export default function SettingsPage({ settings, defaults, onChange }) {
           <HookCards />
         </Section>
 
-        <Section title="Shortcuts" description="Vim-style keys: the leader, then one key. Click a key to change it.">
-          <ShortcutEditor settings={settings} save={save} errors={errors} />
-        </Section>
+        <div className={phone ? 'hidden' : undefined}>
+          <Section title="Shortcuts" description="Vim-style keys: the leader, then one key. Click a key to change it.">
+            <ShortcutEditor settings={settings} save={save} errors={errors} />
+          </Section>
+        </div>
       </div>
     </div>
   );
