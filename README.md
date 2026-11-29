@@ -34,20 +34,14 @@ A browser GUI for many terminal sessions at once. Terminals are grouped by task,
 ```sh
 git clone <this repository> webtmux
 cd webtmux
-pnpm install
-pnpm build
-pnpm start
+scripts/install.sh     # build, install a user service, and start it on boot
+scripts/update.sh      # pull, rebuild, and restart
+scripts/uninstall.sh   # remove the service; groups and settings stay
 ```
 
-Open http://127.0.0.1:8787. Use another port with `PORT=9000 pnpm start`.
+Open http://127.0.0.1:8787. Another port: `PORT=9000 scripts/install.sh`. After `scripts/update.sh`, reload the browser tab.
 
-To keep it running across a reboot:
-
-```sh
-scripts/install.sh
-```
-
-That builds the app and starts a user service. `scripts/update.sh` pulls, rebuilds and restarts it. `scripts/uninstall.sh` removes the service and leaves groups and settings in place. Another port: `PORT=9000 scripts/install.sh`.
+To run it once in the foreground instead: `pnpm install`, `pnpm build`, then `pnpm start`.
 
 For development, `pnpm dev` runs the same server with hot reload. `pnpm test` runs the test suite. It starts its own servers on ports 8791–8799 and uses temporary files only. It can't run while `pnpm dev` is running in the same folder (Next.js allows one dev server per folder).
 
