@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Folder, FolderGit2, MoreHorizontal, Pencil, Plus, Settings, SquareTerminal, Trash2 } from 'lucide-react';
+import { Folder, MoreHorizontal, Pencil, Plus, Settings, SquareTerminal, Trash2 } from 'lucide-react';
 import {
   Sidebar,
   SidebarContent,
@@ -48,7 +48,7 @@ function reorder(ids, id, target, after) {
 
 export default function AppSidebar({
   groups, sessions, current, editing, onEdit, onSelect, onAdd, onRename, onSetDir, onRemove, onReorder,
-  settingsOpen, onOpenSettings, usage, memoryThreshold, githubOpen, onOpenGithub,
+  settingsOpen, onOpenSettings, usage, memoryThreshold,
 }) {
   const { state } = useSidebar();
   const collapsed = state === 'collapsed';
@@ -130,11 +130,11 @@ export default function AppSidebar({
                       </div>
                     ) : (
                       <SidebarMenuButton
-                        isActive={active && !settingsOpen && !githubOpen}
+                        isActive={active && !settingsOpen}
                         tooltip={g.dir ? `${g.name} · ${g.dir}` : g.name}
                         onClick={() => {
                           // Clicking the selected group's name renames it; any other group is selected.
-                          if (active && !collapsed && !settingsOpen && !githubOpen) onEdit(g.id);
+                          if (active && !collapsed && !settingsOpen) onEdit(g.id);
                           else onSelect(g.id);
                         }}
                         className="relative h-auto min-h-8 py-1.5 group-has-data-[sidebar=menu-action]/menu-item:pr-16 data-[active=true]:before:absolute data-[active=true]:before:inset-y-1.5 data-[active=true]:before:left-0 data-[active=true]:before:w-0.5 data-[active=true]:before:rounded-full data-[active=true]:before:bg-primary"
@@ -199,12 +199,6 @@ export default function AppSidebar({
       </SidebarContent>
       <SidebarFooter>
         <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton isActive={githubOpen} tooltip="GitHub" onClick={onOpenGithub}>
-              <FolderGit2 />
-              <span>GitHub</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
           <SidebarMenuItem>
             <SidebarMenuButton isActive={settingsOpen} tooltip="Settings" onClick={onOpenSettings}>
               <Settings />

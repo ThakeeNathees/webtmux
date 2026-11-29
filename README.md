@@ -17,7 +17,6 @@ A browser GUI for many terminal sessions at once. Terminals are grouped by task,
   The sidebar shows each group's most urgent state.
 - **Keyboard first.** A leader key (`Ctrl+;`), then one key, as in tmux or vim. There's also a command palette to jump to any group or window. All keys can be changed.
 - **Memory and CPU.** Machine memory in the sidebar, which turns red above a threshold you set. Memory and CPU per group.
-- **GitHub.** Open issues of your repositories. "Work on this" creates a group named after the issue, with its terminal in the repo's folder.
 - **Themes.** Dark and light, covering the app and the terminals.
 
 ![Command palette](docs/screenshots/palette.jpg)
@@ -28,7 +27,6 @@ A browser GUI for many terminal sessions at once. Terminals are grouped by task,
 - Node.js 22 and pnpm 9 or newer.
 - tmux 3.2 or newer.
 - A desktop browser. Developed and tested in Chrome; other Chromium-based browsers should work, Firefox is untested.
-- Optional: the GitHub CLI (`gh`), signed in, for the GitHub page.
 - Optional: Claude Code or Cursor (`cursor-agent`), for agent status.
 
 ## Install and run
@@ -71,9 +69,7 @@ For development, `pnpm dev` runs the same server with hot reload. `pnpm test` ru
   - theme
   - terminal font size, cursor, scrollback, shell and default start directory
   - memory alert
-  - agent hooks, repositories and shortcuts
-
-![GitHub page in the light theme](docs/screenshots/github-light.jpg)
+  - agent hooks and shortcuts
 
 ## Agent status hooks
 
@@ -111,7 +107,6 @@ The `XDG_STATE_HOME`, `XDG_CONFIG_HOME` and `XDG_DATA_HOME` variables are respec
 
 - The server listens on 127.0.0.1 only and is meant for your own machine. Don't expose it on a network: every terminal is a shell as your user.
 - API and terminal requests need a random per-start cookie, and requests from other origins are refused.
-- The GitHub page uses your existing `gh` session and runs `gh` without a shell, so search text can't become a command.
 - Agent hooks run for every Claude Code or Cursor session on the machine, but only act inside webtmux terminals (see above).
 
 ## Known issues

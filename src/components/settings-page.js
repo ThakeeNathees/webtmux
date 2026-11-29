@@ -7,7 +7,6 @@ import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import ShortcutEditor from './shortcut-editor';
 import HookCards from './hook-cards';
-import RepoEditor from './repo-editor';
 
 function Section({ id, title, description, children }) {
   return (
@@ -282,14 +281,6 @@ export default function SettingsPage({ settings, defaults, onChange }) {
           description="Show when Claude Code or Cursor is working, done or needs you. Hooks run for every Claude Code or Cursor session on this machine, but only act inside webtmux windows."
         >
           <HookCards />
-        </Section>
-
-        <Section
-          id="repositories"
-          title="Repositories"
-          description="GitHub repositories for the GitHub page, and the folder where each one lives. Groups made from an issue start in that folder."
-        >
-          <RepoEditor repos={settings.repos || []} save={save} error={errors.repos} />
         </Section>
 
         <Section title="Shortcuts" description="Vim-style keys: the leader, then one key. Click a key to change it.">

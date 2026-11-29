@@ -7,7 +7,6 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const keyDefaults = require('./key-defaults');
-const github = require('./github');
 
 const DEFAULTS = Object.freeze({
   theme: 'dark',
@@ -21,7 +20,6 @@ const DEFAULTS = Object.freeze({
   leader: keyDefaults.DEFAULT_LEADER,
   bindings: Object.freeze({}), // overrides of keyDefaults.DEFAULT_BINDINGS, { action: key }
   focusRepeat: true, // leader l l: focus moves repeat for a moment without the leader
-  repos: Object.freeze([]), // GitHub repositories and their local directories: [{ repo: 'owner/name', dir }]
   keyHints: true, // after the leader, a popup lists the keys (off: a small badge and a 1 s timeout)
 });
 
@@ -77,7 +75,6 @@ const VALIDATE = {
     ? { value: v } : { error: 'leader must be a key with Ctrl, Alt or Meta, like Ctrl+Semicolon' }),
   bindings: (v) => keyDefaults.checkBindings(v),
   focusRepeat: (v) => (typeof v === 'boolean' ? { value: v } : { error: 'focus repeat must be true or false' }),
-  repos: (v) => github.checkRepos(v),
   keyHints: (v) => (typeof v === 'boolean' ? { value: v } : { error: 'key hints must be true or false' }),
 };
 
