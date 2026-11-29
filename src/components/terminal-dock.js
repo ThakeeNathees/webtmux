@@ -92,6 +92,7 @@ function Tab({ api, params }) {
 }
 
 function GroupActions({ api, containerApi, group }) {
+  const ctx = useContext(DockContext);
   useEvents((bump) => [api.onDidLocationChange(bump), containerApi.onDidMaximizedGroupChange(bump)]);
   const floating = api.location.type === 'floating';
   const maximized = !floating && api.isMaximized();
@@ -172,7 +173,6 @@ export default function TerminalDock({
   shownRef.current = shown;
   const dockRef = useRef(dock);
   dockRef.current = dock;
-  const rootRef = useRef(null);
   const key = panes.map((s) => `${s.id}:${titleOf(s)}`).join(',');
 
   useEffect(() => {
@@ -180,13 +180,8 @@ export default function TerminalDock({
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The app keeps every visited group's dock mounted. Only the one on screen owns keyboard focus.
-  // display:none drops the size, so measure again when this group comes back.
   useLayoutEffect(() => {
-    const api = apiRef.current;
-    if (!shown || !api) return;
-    onApiRef.current?.(api);
-    const el = rootRef.current;
-    if (el && el.clientWidth && el.clientHeight) api.layout(el.clientWidth, el.clientHeight);
+    if (shown && apiRef.current) onApiRef.current?.(apiRef.current);
   }, [shown]);
 
   // Don't clear apiRef here: StrictMode runs this cleanup once right after mount, while the dock lives on.
@@ -197,7 +192,7 @@ export default function TerminalDock({
 
   return (
     <DockContext.Provider value={ctx}>
-      <div ref={rootRef} className="wt-dock min-h-0 flex-1">
+      <div className="wt-dock min-h-0 flex-1">
         <DockviewReact
           theme={THEME}
           components={components}

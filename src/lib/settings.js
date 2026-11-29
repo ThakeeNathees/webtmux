@@ -21,10 +21,14 @@ const DEFAULTS = Object.freeze({
   bindings: Object.freeze({}), // overrides of keyDefaults.DEFAULT_BINDINGS, { action: key }
   focusRepeat: true, // leader l l: focus moves repeat for a moment without the leader
   keyHints: true, // after the leader, a popup lists the keys (off: a small badge and a 1 s timeout)
+  newTerminalPlacement: 'docked', // 'docked' or 'floating'; splits stay in the grid
+  floatingWidth: 640,
+  floatingHeight: 400,
 });
 
 const THEMES = ['dark', 'light'];
 const CURSORS = ['block', 'bar', 'underline'];
+const PLACEMENTS = ['docked', 'floating'];
 
 function expandHome(p) {
   if (p === '~') return os.homedir();
@@ -76,6 +80,12 @@ const VALIDATE = {
   bindings: (v) => keyDefaults.checkBindings(v),
   focusRepeat: (v) => (typeof v === 'boolean' ? { value: v } : { error: 'focus repeat must be true or false' }),
   keyHints: (v) => (typeof v === 'boolean' ? { value: v } : { error: 'key hints must be true or false' }),
+  newTerminalPlacement: (v) => (PLACEMENTS.includes(v)
+    ? { value: v } : { error: 'new terminal must be docked or floating' }),
+  floatingWidth: (v) => (Number.isInteger(v) && v >= 320 && v <= 1600
+    ? { value: v } : { error: 'floating width must be 320 to 1600' }),
+  floatingHeight: (v) => (Number.isInteger(v) && v >= 200 && v <= 1200
+    ? { value: v } : { error: 'floating height must be 200 to 1200' }),
 };
 
 const st = globalThis.__webTmuxSettings || (globalThis.__webTmuxSettings = { file: '', values: { ...DEFAULTS } });

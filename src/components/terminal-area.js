@@ -101,7 +101,12 @@ export default function TerminalArea({
       {open.map((g) => {
         const active = live && g.id === group.id;
         return (
-          <div key={g.id} className={cn('absolute inset-0 min-h-0 flex-col', active ? 'z-10 flex' : 'hidden')} inert={active ? undefined : true}>
+          <div
+            key={g.id}
+            // opacity keeps the box at full size. `hidden` (display:none) collapses it to 0 and the next paint flickers.
+            className={cn('absolute inset-0 flex min-h-0 flex-col', active ? 'z-10' : 'z-0 opacity-0 pointer-events-none')}
+            inert={active ? undefined : true}
+          >
             <TerminalDock group={g} sessions={sessions} onClose={onClose} onExit={onExit} onRename={onRename} onLayout={onLayout} options={options} dock={dock} onApi={onApi} placementRef={placementRef} shown={active} />
           </div>
         );

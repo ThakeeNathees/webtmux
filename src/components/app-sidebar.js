@@ -40,6 +40,22 @@ function Initial({ name }) {
   );
 }
 
+function DragGrip(props) {
+  return (
+    <span
+      data-drag-handle
+      className="flex size-4 shrink-0 cursor-grab touch-none items-center justify-center text-muted-foreground active:cursor-grabbing"
+      {...props}
+    >
+      <svg width="8" height="14" viewBox="0 0 8 14" fill="currentColor" aria-hidden>
+        {Array.from({ length: 8 }, (_, i) => (
+          <circle key={i} cx={i % 2 ? 6.5 : 1.5} cy={1.5 + Math.floor(i / 2) * 4} r="1.5" />
+        ))}
+      </svg>
+    </span>
+  );
+}
+
 // Moves `id` before or after `target` in `ids`.
 function reorder(ids, id, target, after) {
   const rest = ids.filter((x) => x !== id);
@@ -212,19 +228,11 @@ export default function AppSidebar({
                   <SidebarMenuItem
                     key={g.id}
                     ref={(el) => { itemRefs.current[g.id] = el; }}
-                    onPointerDown={(e) => {
-                      if (isEditing || collapsed || e.button !== 0) return;
-                      if (e.target.closest('[data-sidebar="menu-action"]')) return;
-                      pendingRef.current = { id: g.id, x: e.clientX, y: e.clientY };
-                    }}
                     style={{
                       transform: shifts[g.id] != null ? `translateY(${shifts[g.id]}px)` : undefined,
                       transition: drag ? 'transform 180ms cubic-bezier(0.25, 1, 0.5, 1)' : undefined,
                     }}
-                    className={cn(
-                      dragging && 'opacity-0',
-                      !isEditing && !collapsed && 'touch-none',
-                    )}
+                    className={cn(dragging && 'opacity-0')}
                   >
                     {isEditing ? (
                       <div className="flex h-8 items-center gap-2 rounded-md bg-sidebar-accent px-2">
@@ -241,13 +249,18 @@ export default function AppSidebar({
                         isActive={active && !settingsOpen}
                         tooltip={g.dir ? `${g.name} · ${g.dir}` : g.name}
                         onClick={() => onSelect(g.id)}
-                        className={cn(
-                          'relative h-auto min-h-8 py-1.5 group-has-data-[sidebar=menu-action]/menu-item:pr-16 data-[active=true]:before:absolute data-[active=true]:before:inset-y-1.5 data-[active=true]:before:left-0 data-[active=true]:before:w-0.5 data-[active=true]:before:rounded-full data-[active=true]:before:bg-primary',
-                          !collapsed && 'cursor-grab active:cursor-grabbing',
-                        )}
+                        className="relative h-auto min-h-8 py-1.5 group-has-data-[sidebar=menu-action]/menu-item:pr-16 data-[active=true]:before:absolute data-[active=true]:before:inset-y-1.5 data-[active=true]:before:left-0 data-[active=true]:before:w-0.5 data-[active=true]:before:rounded-full data-[active=true]:before:bg-primary"
                       >
                         <span className="relative">
-                          <Initial name={g.name} />
+                          {collapsed ? <Initial name={g.name} /> : (
+                            <DragGrip
+                              onPointerDown={(e) => {
+                                if (e.button !== 0) return;
+                                e.preventDefault();
+                                pendingRef.current = { id: g.id, x: e.clientX, y: e.clientY };
+                              }}
+                            />
+                          )}
                           {/* Collapsed sidebar: the group's status sits on its initial. */}
                           <StatusIndicator state={urgent} className="absolute -right-1 -top-1 hidden group-data-[collapsible=icon]:flex [&.size-3]:size-2.5 [&.size-3\.5]:size-2.5" />
                         </span>
@@ -270,7 +283,7 @@ export default function AppSidebar({
                     {!isEditing && (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <SidebarMenuAction showOnHover>
+                          <SidebarMenuAction showOnHover className="cursor-pointer">
                             <MoreHorizontal />
                             <span className="sr-only">Group menu for {g.name}</span>
                           </SidebarMenuAction>
@@ -321,7 +334,7 @@ export default function AppSidebar({
           className="fixed z-[200] pointer-events-none flex min-w-0 items-center gap-2 rounded-md border border-primary/40 bg-sidebar px-2 py-1.5 text-sidebar-foreground shadow-lg ring-1 ring-primary/25"
           style={{ left: drag.x, top: drag.y, width: drag.w, minHeight: drag.h }}
         >
-          <Initial name={ghost.name} />
+          <DragGrip />
           <span className="truncate text-sm">{ghost.name}</span>
         </div>
       )}

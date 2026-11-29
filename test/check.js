@@ -425,13 +425,16 @@ async function settingsCheck() {
     assert.equal(first.settings.fontSize, 13);
     assert.equal(first.settings.scrollback, 2000);
     assert.equal(first.settings.startDir, null);
+    assert.equal(first.settings.newTerminalPlacement, 'docked');
+    assert.equal(first.settings.floatingWidth, 640);
+    assert.equal(first.settings.floatingHeight, 400);
     assert.ok((await c.call('GET', '/api/state')).body.settings, 'state carries settings for the client');
 
     // Validation: bad values and unknown keys are refused, and nothing is half-applied.
     for (const bad of [{ fontSize: 99 }, { fontSize: '14' }, { cursorStyle: 'beam' }, { scrollback: 5 },
       { startDir: 'relative' }, { startDir: '/no/such/web-tmux' }, { shell: '/no/such/shell' }, { shell: 'bash' },
       { theme: 'neon' }, { cursorBlink: 'yes' }, { nope: 1 }, { leader: 'KeyA' }, { bindings: { close: 'h' } },
-      { focusRepeat: 1 }]) {
+      { focusRepeat: 1 }, { newTerminalPlacement: 'side' }, { floatingWidth: 10 }, { floatingHeight: 9 }]) {
       const r = await c.call('PATCH', '/api/settings', bad);
       assert.equal(r.status, 400, `accepted ${JSON.stringify(bad)}`);
     }
@@ -441,6 +444,7 @@ async function settingsCheck() {
     const shell = fs.existsSync('/bin/sh') ? '/bin/sh' : '/usr/bin/sh';
     const saved = await c.call('PATCH', '/api/settings', {
       fontSize: 15, cursorStyle: 'bar', cursorBlink: false, scrollback: 5000, startDir, shell, theme: 'light',
+      newTerminalPlacement: 'floating', floatingWidth: 800, floatingHeight: 500,
     });
     assert.equal(saved.status, 200);
     assert.equal(saved.body.settings.fontSize, 15);
@@ -479,8 +483,8 @@ async function settingsCheck() {
     const c2 = await client(serverPort);
     const after = (await c2.call('GET', '/api/settings')).body.settings;
     assert.deepEqual(
-      { fontSize: after.fontSize, cursorStyle: after.cursorStyle, scrollback: after.scrollback, startDir: after.startDir, shell: after.shell, theme: after.theme },
-      { fontSize: 15, cursorStyle: 'bar', scrollback: 5000, startDir, shell, theme: 'light' },
+      { fontSize: after.fontSize, cursorStyle: after.cursorStyle, scrollback: after.scrollback, startDir: after.startDir, shell: after.shell, theme: after.theme, newTerminalPlacement: after.newTerminalPlacement, floatingWidth: after.floatingWidth, floatingHeight: after.floatingHeight },
+      { fontSize: 15, cursorStyle: 'bar', scrollback: 5000, startDir, shell, theme: 'light', newTerminalPlacement: 'floating', floatingWidth: 800, floatingHeight: 500 },
     );
     await stop(child);
 
