@@ -221,6 +221,10 @@
 .wt-dock .dv-groupview.dv-active-group {
   border-color: color-mix(in oklch, var(--primary) 45%, var(--border));
 }
+/* shortcut: every float fades, not only the one overlapping the selected dock */
+.wt-dock:has(.dv-groupview.dv-active-group:not(.dv-groupview-floating)) .dv-resize-container {
+  opacity: 0.75;
+}
 .wt-dock .dv-groupview .dv-content-container {
   background-color: var(--term-background) !important;
 }

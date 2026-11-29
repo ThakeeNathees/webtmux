@@ -306,6 +306,7 @@ async function mainCheck() {
     assert.equal(sessionRes.status, 201);
     const created = sessionRes.body;
     assert.equal(created.title, 'one');
+    assert.notEqual(tmux(paths.socket, ['show-environment', '-t', created.id, 'PORT']).status, 0);
 
     const output = await shellOut(c.ws(created.id), c.wsHeaders, 'WEBTERMUX_OK');
     assert.match(output, /WEBTERMUX_OK/);
@@ -440,6 +441,7 @@ async function settingsCheck() {
     }
     assert.equal((await c.call('PATCH', '/api/settings', { fontSize: 15, cursorStyle: 'beam' })).status, 400);
     assert.equal((await c.call('GET', '/api/settings')).body.settings.fontSize, 13, 'no partial update');
+    assert.equal((await c.call('PATCH', '/api/settings', { newTerminalPlacement: 'tab' })).status, 200);
 
     const shell = fs.existsSync('/bin/sh') ? '/bin/sh' : '/usr/bin/sh';
     const saved = await c.call('PATCH', '/api/settings', {
@@ -616,8 +618,8 @@ async function leaderCheck() {
   m.handle(LEADER);
   assert.equal(m.state(), 'leader');
   assert.equal(timerFn, null, 'no timeout while hints are shown');
-  assert.equal(m.handle(ev('z', 'KeyZ')), 'consume');
-  assert.deepEqual(actions.splice(0), ['maximize']);
+  assert.equal(m.handle(ev('q', 'KeyQ')), 'consume');
+  assert.deepEqual(actions.splice(0), ['close']);
   // Composition (IME) is never intercepted.
   config = {};
   assert.equal(m.handle({ ...LEADER, isComposing: true }), 'pass');
@@ -631,6 +633,7 @@ async function leaderCheck() {
   assert.equal(keyDefaults.parseLeader('Ctrl+Bogus'), null);
   assert.deepEqual(keyDefaults.checkBindings({ focusRight: 'n' }).value, { focusRight: 'n' });
   assert.match(keyDefaults.checkBindings({ focusRight: 'h' }).error, /used by both/);
+  assert.deepEqual(keyDefaults.checkBindings({ maximize: 'z', focusRight: 'n' }).value, { focusRight: 'n' });
   assert.match(keyDefaults.checkBindings({ nope: 'x' }).error, /unknown action/);
   assert.match(keyDefaults.checkBindings({ close: 'ab' }).error, /single key/);
   assert.deepEqual(keyDefaults.checkBindings({ close: 'q' }).value, {}, 'defaults are not stored');

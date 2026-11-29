@@ -17,7 +17,6 @@ function rows(bindings) {
     [b.newTerminal, 'New terminal'],
     [`${b.splitRight} / ${b.splitBelow}`, 'Split right / below'],
     [b.close, 'Close window'],
-    [b.maximize, 'Maximize or restore'],
     [b.palette, 'Command palette'],
   ];
 }

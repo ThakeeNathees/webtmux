@@ -21,7 +21,8 @@ if [[ -d "$ROOT/.git" ]]; then
   git -C "$ROOT" pull --ff-only
 fi
 pnpm install
-pnpm build
+# Next rejects a preset NODE_ENV (this shell often has development) and sets production itself.
+env -u NODE_ENV pnpm build
 write_unit
 systemctl --user daemon-reload
 systemctl --user restart "$UNIT_NAME.service"

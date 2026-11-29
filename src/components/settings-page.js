@@ -226,6 +226,7 @@ export default function SettingsPage({ settings, defaults, onChange }) {
               options={[
                 { value: 'docked', label: 'Docked' },
                 { value: 'floating', label: 'Floating' },
+                { value: 'tab', label: 'Tab' },
               ]}
             />
           </Row>

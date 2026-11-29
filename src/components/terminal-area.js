@@ -85,7 +85,7 @@ function Empty({ title, action, onClick }) {
 }
 
 export default function TerminalArea({
-  group, groups = [], sessions, onAddGroup, onAddTerminal, onClose, onExit, onRename, onLayout, options, dock,
+  group, groups = [], sessions, onAddGroup, onAddTerminal, onClose, onCloseGroup, onExit, onRename, onLayout, options, dock,
   onApi, placementRef, onCreateGroup, leaderLabel = 'Ctrl+;', onOpenHooks, live = true,
 }) {
   const panes = group ? sessions.filter((s) => s.groupId === group.id) : [];
@@ -107,7 +107,7 @@ export default function TerminalArea({
             className={cn('absolute inset-0 flex min-h-0 flex-col', active ? 'z-10' : 'z-0 opacity-0 pointer-events-none')}
             inert={active ? undefined : true}
           >
-            <TerminalDock group={g} sessions={sessions} onClose={onClose} onExit={onExit} onRename={onRename} onLayout={onLayout} options={options} dock={dock} onApi={onApi} placementRef={placementRef} shown={active} />
+            <TerminalDock group={g} sessions={sessions} onClose={onClose} onCloseGroup={onCloseGroup} onExit={onExit} onRename={onRename} onLayout={onLayout} options={options} dock={dock} onApi={onApi} placementRef={placementRef} shown={active} />
           </div>
         );
       })}

@@ -50,10 +50,3 @@ export function moveDirection(api, dir) {
   panel.api.setActive();
   return true;
 }
-
-export function toggleMaximize(api) {
-  const g = api.activeGroup;
-  if (!g || g.api.location.type !== 'grid') return;
-  if (g.api.isMaximized()) g.api.exitMaximized();
-  else g.api.maximize();
-}

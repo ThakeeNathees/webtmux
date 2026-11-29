@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { DockviewReact } from 'dockview-react';
 import 'dockview-react/dist/styles/dockview.css';
-import { AppWindow, LayoutGrid, Maximize2, Minimize2, SquareTerminal, X } from 'lucide-react';
+import { AppWindow, LayoutGrid, SquareTerminal, X } from 'lucide-react';
 import TerminalPane from './terminal-pane';
 import InlineEdit from './inline-edit';
 import StatusIndicator from './status-indicator';
@@ -91,11 +91,14 @@ function Tab({ api, params }) {
   );
 }
 
-function GroupActions({ api, containerApi, group }) {
+function GroupActions({ api, containerApi, group, panels }) {
   const ctx = useContext(DockContext);
-  useEvents((bump) => [api.onDidLocationChange(bump), containerApi.onDidMaximizedGroupChange(bump)]);
+  useEvents((bump) => [api.onDidLocationChange(bump)]);
   const floating = api.location.type === 'floating';
-  const maximized = !floating && api.isMaximized();
+  const close = () => {
+    const sessions = panels.map((p) => ctx.sessions.get(p.id)).filter(Boolean);
+    if (sessions.length) ctx.onCloseGroup(sessions);
+  };
   return (
     <div className="flex h-full items-center gap-0.5 pr-1.5">
       {floating ? (
@@ -107,14 +110,9 @@ function GroupActions({ api, containerApi, group }) {
           <AppWindow className="size-3.5" />
         </IconButton>
       )}
-      {!floating && (
-        <IconButton
-          label={maximized ? 'Restore' : 'Maximize'}
-          onClick={() => (maximized ? api.exitMaximized() : api.maximize())}
-        >
-          {maximized ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
-        </IconButton>
-      )}
+      <IconButton label="Close windows" onClick={close}>
+        <X className="size-3.5" />
+      </IconButton>
     </div>
   );
 }
@@ -160,11 +158,11 @@ function sync(api, panes, placementRef, dock) {
 const components = { terminal: TerminalPanel };
 
 export default function TerminalDock({
-  group, sessions, onClose, onExit, onRename, onLayout, options, dock, onApi, placementRef, shown = true,
+  group, sessions, onClose, onCloseGroup, onExit, onRename, onLayout, options, dock, onApi, placementRef, shown = true,
 }) {
   const apiRef = useRef(null);
   const panes = sessions.filter((s) => s.groupId === group.id);
-  const ctx = { sessions: new Map(panes.map((s) => [s.id, s])), onClose, onExit, onRename, options, dock, shown };
+  const ctx = { sessions: new Map(panes.map((s) => [s.id, s])), onClose, onCloseGroup, onExit, onRename, options, dock, shown };
   const onLayoutRef = useRef(onLayout);
   onLayoutRef.current = onLayout;
   const onApiRef = useRef(onApi);
@@ -209,14 +207,10 @@ export default function TerminalDock({
             if (saved) {
               try { api.fromJSON(saved); } catch (_) { api.clear(); }
             }
+            // A group's first layout ignores the new-terminal setting: one window fills the dock.
             if (!api.panels.length) {
-              const d = dockRef.current;
-              if (panes.length === 1 && d?.newTerminalPlacement === 'floating') {
-                addPanel(api, panes[0], undefined, undefined, 'floating', d);
-              } else {
-                const ids = panes.map((s) => s.id);
-                panes.forEach((s, i) => addPanel(api, s, i, ids));
-              }
+              const ids = panes.map((s) => s.id);
+              panes.forEach((s, i) => addPanel(api, s, i, ids));
             }
             sync(api, panes, placementRef, dockRef.current);
             api.onDidLayoutChange(() => {

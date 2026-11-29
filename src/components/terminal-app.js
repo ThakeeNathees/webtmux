@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Columns2, Loader2, Maximize2, Plus, Rows2, Settings as SettingsIcon, SunMoon, X as XIcon } from 'lucide-react';
+import { Columns2, Loader2, Plus, Rows2, Settings as SettingsIcon, SunMoon, X as XIcon } from 'lucide-react';
 import AppSidebar from './app-sidebar';
 import TerminalArea from './terminal-area';
 import InlineEdit from './inline-edit';
@@ -10,7 +10,14 @@ import CommandPalette from './command-palette';
 import KeyHints from './key-hints';
 import keyDefaults from '@/lib/key-defaults';
 import { createLeader } from '@/lib/keys.mjs';
-import { focusDirection, moveDirection, toggleMaximize } from '@/lib/dock-nav';
+import { focusDirection, moveDirection } from '@/lib/dock-nav';
+
+// Where the New terminal command puts the next window. A new group's first window skips this.
+function newPlacement(prefs) {
+  if (prefs?.newTerminalPlacement === 'floating') return 'floating';
+  if (prefs?.newTerminalPlacement === 'tab') return 'within';
+  return 'right';
+}
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -183,7 +190,7 @@ export default function TerminalApp() {
     }])),
     newTerminal: () => {
       if (group) {
-        placementRef.current = prefsRef.current?.newTerminalPlacement === 'floating' ? 'floating' : 'within';
+        placementRef.current = newPlacement(prefsRef.current);
         addTerminal();
       }
     },
@@ -194,7 +201,6 @@ export default function TerminalApp() {
       const session = state.sessions.find((s) => s.id === id);
       if (session) requestClose(session);
     },
-    maximize: () => dockApi.current && toggleMaximize(dockApi.current),
     palette: () => setPaletteOpen(true),
   };
 
@@ -277,7 +283,6 @@ export default function TerminalApp() {
     { id: 'new-tab', label: 'New terminal', keywords: ['tab', 'window', 'shell'], icon: <Plus />, shortcut: shortcut('newTerminal'), run: () => actionsRef.current.newTerminal(), hidden: !group },
     { id: 'split-right', label: 'New terminal to the right', keywords: ['split', 'vertical'], icon: <Columns2 />, shortcut: shortcut('splitRight'), run: () => actionsRef.current.splitRight(), hidden: !group },
     { id: 'split-below', label: 'New terminal below', keywords: ['split', 'horizontal'], icon: <Rows2 />, shortcut: shortcut('splitBelow'), run: () => actionsRef.current.splitBelow(), hidden: !group },
-    { id: 'maximize', label: 'Maximize or restore window', keywords: ['zoom', 'fullscreen'], icon: <Maximize2 />, shortcut: shortcut('maximize'), run: () => actionsRef.current.maximize(), hidden: !group },
     { id: 'close', label: 'Close window', keywords: ['kill', 'quit'], icon: <XIcon />, shortcut: shortcut('close'), run: () => actionsRef.current.close(), hidden: !group },
     { id: 'theme', label: prefs?.theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme', icon: <SunMoon />, run: () => changeSettings({ theme: prefs?.theme === 'light' ? 'dark' : 'light' }).catch((e) => setNote(e.message)) },
     { id: 'settings', label: 'Settings', keywords: ['preferences', 'options', 'shortcuts', 'keys'], icon: <SettingsIcon />, run: openSettings },
@@ -285,7 +290,7 @@ export default function TerminalApp() {
 
   const addTerminal = run(async () => {
     if (!placementRef.current) {
-      placementRef.current = prefsRef.current?.newTerminalPlacement === 'floating' ? 'floating' : 'within';
+      placementRef.current = newPlacement(prefsRef.current);
     }
     const made = await api('/api/sessions', send('POST', { groupId: currentRef.current }));
     await load(currentRef.current);
@@ -319,15 +324,23 @@ export default function TerminalApp() {
     }, LAYOUT_SAVE_MS));
   };
 
-  // Close a window: ask only when something is running in it.
+  // Close a window, or every window in one dock pane. Ask only when something is still running.
   const closeSession = async (session) => {
     await api(`/api/sessions/${session.id}`, { method: 'DELETE' });
     setState((s) => ({ ...s, sessions: s.sessions.filter((x) => x.id !== session.id) }));
   };
   const requestClose = run(async (session) => {
     const check = await api(`/api/sessions/${session.id}/running`);
-    if (check.busy) setClosing({ session, running: check.running });
+    if (check.busy) setClosing({ sessions: [session], running: check.running });
     else await closeSession(session);
+  });
+  const requestCloseGroup = run(async (sessions) => {
+    if (!sessions.length) return;
+    const check = await api(`/api/groups/${sessions[0].groupId}/running`);
+    const ids = new Set(sessions.map((s) => s.id));
+    const running = (check.sessions || []).filter((s) => ids.has(s.id)).flatMap((s) => s.running);
+    if (running.length) setClosing({ sessions, running });
+    else for (const s of sessions) await closeSession(s);
   });
 
   const requestRemove = run(async (g) => {
@@ -422,6 +435,7 @@ export default function TerminalApp() {
           onAddGroup={addGroup}
           onAddTerminal={addTerminal}
           onClose={requestClose}
+          onCloseGroup={requestCloseGroup}
           onRename={renameSession}
           onLayout={saveLayout}
           options={terminalOptions}
@@ -474,18 +488,26 @@ export default function TerminalApp() {
       <AlertDialog open={!!closing} onOpenChange={(open) => { if (!open) setClosing(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Close {closing?.session.title ?? closing?.session.name}?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {closing?.sessions?.length === 1
+                ? `Close ${closing.sessions[0].title ?? closing.sessions[0].name}?`
+                : 'Close these windows?'}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              {closing && `Still running: ${listCommands(closing.running)}. Closing the window stops it.`}
+              {closing && `Still running: ${listCommands(closing.running)}. Closing ${closing.sessions.length === 1 ? 'the window stops it' : 'these windows stops them'}.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
-              onClick={run(async () => { const s = closing.session; setClosing(null); await closeSession(s); })}
+              onClick={run(async () => {
+                const sessions = closing.sessions;
+                setClosing(null);
+                for (const s of sessions) await closeSession(s);
+              })}
             >
-              Close window
+              {closing?.sessions?.length === 1 ? 'Close window' : 'Close windows'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

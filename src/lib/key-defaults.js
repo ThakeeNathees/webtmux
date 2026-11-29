@@ -23,11 +23,10 @@ const ACTIONS = [
   ['group7', '7', 'Jump to group 7'],
   ['group8', '8', 'Jump to group 8'],
   ['group9', '9', 'Jump to group 9'],
-  ['newTerminal', 'c', 'New terminal (tab)'],
+  ['newTerminal', 'c', 'New terminal'],
   ['splitRight', 'v', 'New terminal to the right'],
   ['splitBelow', 's', 'New terminal below'],
   ['close', 'q', 'Close window'],
-  ['maximize', 'z', 'Maximize or restore'],
   ['palette', ':', 'Command palette'],
 ];
 
@@ -58,6 +57,7 @@ function checkBindings(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return { error: 'bindings must be an object' };
   const out = {};
   for (const [action, key] of Object.entries(value)) {
+    if (action === 'maximize') continue; // removed; keep the rest of an old bindings file
     if (!Object.prototype.hasOwnProperty.call(DEFAULT_BINDINGS, action)) return { error: `unknown action ${action}` };
     if (typeof key !== 'string' || [...key].length !== 1 || /[\s\u0000-\u001f]/.test(key)) {
       return { error: `${ACTION_LABELS[action]}: use a single key` };

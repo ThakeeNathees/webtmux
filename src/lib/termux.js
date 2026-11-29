@@ -115,6 +115,7 @@ function tmuxEnv() {
   delete env.TMUX_PANE;
   delete env.WEB_TMUX_TOKEN;
   delete env.TERMUX_TOKEN;
+  delete env.PORT; // listen port; a shell that inherits it sends its own servers to webtmux's port
   return env;
 }
 
@@ -325,6 +326,8 @@ function spawnSession(groupId, name) {
   // creates the session (start-server keeps the server up for the whole command sequence).
   runTmux([
     'start-server', ';',
+    // A tmux server started before this still has PORT in its global environment.
+    'set-environment', '-gu', 'PORT', ';',
     'set-option', '-g', 'history-limit', String(opts.scrollback), ';',
     'new-session', '-d', '-s', id, '-c', dir, shell,
   ]);
