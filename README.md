@@ -123,6 +123,6 @@ The `XDG_STATE_HOME`, `XDG_CONFIG_HOME` and `XDG_DATA_HOME` variables are respec
 
 ## License
 
-Not chosen yet.
+MIT. See [LICENSE](LICENSE).
 
 Third-party licenses: JetBrains Mono is under the SIL Open Font License 1.1. Next.js optionally installs `sharp`, whose prebuilt libvips binary is LGPL-3.0. Everything else used at runtime is MIT, Apache-2.0, ISC or BSD (see `pnpm licenses list --prod`).
