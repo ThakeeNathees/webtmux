@@ -9,6 +9,22 @@ const { allow, pushChunk, MAX_BUFFER, runtimePaths } = require('../server.js');
 const token = 'a'.repeat(64);
 const port = 8787;
 
+const unit = spawnSync('bash', [
+  `${__dirname}/../scripts/common.sh`, 'render-unit',
+  '/home/webtmux', '/usr/bin/node', '9000', '/usr/bin:/bin',
+], { encoding: 'utf8' });
+assert.equal(unit.status, 0, unit.stderr);
+assert.match(unit.stdout, /WorkingDirectory=\/home\/webtmux\n/);
+assert.match(unit.stdout, /Environment=NODE_ENV=production\n/);
+assert.match(unit.stdout, /Environment=PORT=9000\n/);
+assert.match(unit.stdout, /ExecStart=\/usr\/bin\/node server\.js\n/);
+assert.match(unit.stdout, /Restart=on-failure\n/);
+const badPort = spawnSync('bash', [
+  `${__dirname}/../scripts/common.sh`, 'render-unit',
+  '/home/webtmux', '/usr/bin/node', 'nope', '/bin',
+], { encoding: 'utf8' });
+assert.notEqual(badPort.status, 0);
+
 function req(method, url, headers) {
   return { method, url, headers };
 }

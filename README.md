@@ -2,7 +2,7 @@
 
 A browser GUI for many terminal sessions at once. Terminals are grouped by task, for example a coding agent and a reviewing agent working on one issue. Each terminal is a window you can dock, tab, float and maximize. Sessions live in tmux, so they keep running when the browser closes.
 
-![Workspace: a group with three windows, agent status in tabs and the sidebar](docs/screenshots/workspace.jpg)
+![Workspace: several windows in one group, with agent status in the tabs and the sidebar](docs/screenshots/workspace.jpg)
 
 ## Features
 
@@ -40,6 +40,14 @@ pnpm start
 ```
 
 Open http://127.0.0.1:8787. Use another port with `PORT=9000 pnpm start`.
+
+To keep it running across a reboot:
+
+```sh
+scripts/install.sh
+```
+
+That builds the app and starts a user service. `scripts/update.sh` pulls, rebuilds and restarts it. `scripts/uninstall.sh` removes the service and leaves groups and settings in place. Another port: `PORT=9000 scripts/install.sh`.
 
 For development, `pnpm dev` runs the same server with hot reload. `pnpm test` runs the test suite. It starts its own servers on ports 8791–8799 and uses temporary files only. It can't run while `pnpm dev` is running in the same folder (Next.js allows one dev server per folder).
 

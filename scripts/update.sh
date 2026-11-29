@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Pull, rebuild, and restart the service installed by install.sh.
+set -euo pipefail
+source "$(dirname "$0")/common.sh"
+cd "$ROOT"
+
+need node
+need pnpm
+need systemctl
+if [[ ! -f "$UNIT_FILE" ]]; then
+  echo "webtmux: no service yet. Run scripts/install.sh" >&2
+  exit 1
+fi
+
+if [[ -z "${PORT+x}" ]]; then
+  existing="$(sed -n 's/^Environment=PORT=//p' "$UNIT_FILE" | head -n 1)"
+  PORT="${existing:-8787}"
+fi
+
+if [[ -d "$ROOT/.git" ]]; then
+  git -C "$ROOT" pull --ff-only
+fi
+pnpm install
+pnpm build
+write_unit
+systemctl --user daemon-reload
+systemctl --user restart "$UNIT_NAME.service"
+echo "webtmux updated. Reload the browser tab."

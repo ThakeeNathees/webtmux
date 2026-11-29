@@ -132,11 +132,7 @@ export default function AppSidebar({
                       <SidebarMenuButton
                         isActive={active && !settingsOpen}
                         tooltip={g.dir ? `${g.name} · ${g.dir}` : g.name}
-                        onClick={() => {
-                          // Clicking the selected group's name renames it; any other group is selected.
-                          if (active && !collapsed && !settingsOpen) onEdit(g.id);
-                          else onSelect(g.id);
-                        }}
+                        onClick={() => onSelect(g.id)}
                         className="relative h-auto min-h-8 py-1.5 group-has-data-[sidebar=menu-action]/menu-item:pr-16 data-[active=true]:before:absolute data-[active=true]:before:inset-y-1.5 data-[active=true]:before:left-0 data-[active=true]:before:w-0.5 data-[active=true]:before:rounded-full data-[active=true]:before:bg-primary"
                       >
                         <span className="relative">

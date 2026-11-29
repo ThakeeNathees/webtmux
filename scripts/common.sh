@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Shared by install.sh, uninstall.sh and update.sh.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+UNIT_NAME=webtmux
+UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+UNIT_FILE="$UNIT_DIR/$UNIT_NAME.service"
+
+need() {
+  command -v "$1" >/dev/null 2>&1 || { echo "webtmux: $1 is required" >&2; exit 1; }
+}
+
+# Node and tmux first, then the PATH of the shell that ran the script.
+service_path() {
+  need node
+  need tmux
+  printf '%s:%s:%s' "$(dirname "$(command -v node)")" "$(dirname "$(command -v tmux)")" "$PATH"
+}
+
+render_unit() {
+  local root=$1 node=$2 port=$3 path=$4
+  [[ "$port" =~ ^[0-9]+$ ]] || { echo "webtmux: PORT must be a number" >&2; return 1; }
+  cat <<EOF
+[Unit]
+Description=webtmux
+After=network.target
+
+[Service]
+WorkingDirectory=$root
+Environment=NODE_ENV=production
+Environment=PORT=$port
+Environment=PATH=$path
+ExecStart=$node server.js
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
+EOF
+}
+
+write_unit() {
+  mkdir -p "$UNIT_DIR"
+  render_unit "$ROOT" "$(command -v node)" "$PORT" "$(service_path)" > "$UNIT_FILE"
+}
+
+port_in_use() {
+  command -v ss >/dev/null 2>&1 || return 1
+  ss -ltn "sport = :$PORT" | grep -q ":$PORT"
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  case "${1:-}" in
+    render-unit) render_unit "${2:-}" "${3:-}" "${4:-}" "${5:-}" ;;
+    *) echo "webtmux: source this file from the other scripts" >&2; exit 1 ;;
+  esac
+fi
