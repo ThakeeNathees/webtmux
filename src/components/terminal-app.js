@@ -73,7 +73,8 @@ export default function TerminalApp() {
   const loadGen = useRef(0);
   const layoutTimers = useRef(new Map());
   const dockApi = useRef(null); // Dockview API of the group on screen
-  const placementRef = useRef(null); // where the next new terminal goes: 'right' | 'below' | 'within'
+  const dockHooks = useRef(new WeakSet()); // each dock gets one active-panel listener
+  const placementRef = useRef(null); // next new terminal: 'right' | 'below' | 'within' | 'floating'
   const actionsRef = useRef({});
   const prefsRef = useRef(null);
   const pendingFocus = useRef(null); // window to activate once its group's dock is ready
@@ -148,6 +149,14 @@ export default function TerminalApp() {
     } : undefined),
     [prefs?.fontSize, prefs?.cursorStyle, prefs?.cursorBlink, prefs?.theme], // eslint-disable-line react-hooks/exhaustive-deps
   );
+  const dockSettings = useMemo(
+    () => (prefs ? {
+      newTerminalPlacement: prefs.newTerminalPlacement,
+      floatingWidth: prefs.floatingWidth,
+      floatingHeight: prefs.floatingHeight,
+    } : undefined),
+    [prefs?.newTerminalPlacement, prefs?.floatingWidth, prefs?.floatingHeight],
+  );
 
   // The theme is a token set chosen by <html data-theme>; the server renders the saved one first.
   useEffect(() => {
@@ -172,7 +181,12 @@ export default function TerminalApp() {
       const g = state.groups[n - 1];
       if (g) { setEditing(null); setView('terminals'); setCurrent(g.id); }
     }])),
-    newTerminal: () => { if (group) { placementRef.current = 'within'; addTerminal(); } },
+    newTerminal: () => {
+      if (group) {
+        placementRef.current = prefsRef.current?.newTerminalPlacement === 'floating' ? 'floating' : 'within';
+        addTerminal();
+      }
+    },
     splitRight: () => { if (group) { placementRef.current = 'right'; addTerminal(); } },
     splitBelow: () => { if (group) { placementRef.current = 'below'; addTerminal(); } },
     close: () => {
@@ -270,6 +284,9 @@ export default function TerminalApp() {
   ];
 
   const addTerminal = run(async () => {
+    if (!placementRef.current) {
+      placementRef.current = prefsRef.current?.newTerminalPlacement === 'floating' ? 'floating' : 'within';
+    }
     const made = await api('/api/sessions', send('POST', { groupId: currentRef.current }));
     await load(currentRef.current);
     if (made.notice) setNote(made.notice);
@@ -399,6 +416,8 @@ export default function TerminalApp() {
         </header>
         <TerminalArea
           group={group}
+          groups={state.groups}
+          live={view === 'terminals'}
           sessions={state.sessions}
           onAddGroup={addGroup}
           onAddTerminal={addTerminal}
@@ -406,10 +425,17 @@ export default function TerminalApp() {
           onRename={renameSession}
           onLayout={saveLayout}
           options={terminalOptions}
+          dock={dockSettings}
           onApi={(api) => {
             dockApi.current = api;
             setActiveId(api.activePanel?.id || null);
-            api.onDidActivePanelChange((e) => setActiveId(e?.panel?.id || null));
+            if (!dockHooks.current.has(api)) {
+              dockHooks.current.add(api);
+              api.onDidActivePanelChange((e) => {
+                if (dockApi.current !== api) return;
+                setActiveId(e?.panel?.id || null);
+              });
+            }
             const id = pendingFocus.current;
             if (id) setTimeout(() => { pendingFocus.current = null; api.getPanel(id)?.api.setActive(); }, 0);
           }}

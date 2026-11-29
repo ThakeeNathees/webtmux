@@ -212,6 +212,55 @@ export default function SettingsPage({ settings, defaults, onChange }) {
           </Row>
         </Section>
 
+        <Section title="Windows" description="Floating size applies when you float a window or open a new floating terminal.">
+          <Row
+            label="New terminal"
+            help="Split commands always open docked in the grid."
+            error={errors.newTerminalPlacement}
+            onReset={reset('newTerminalPlacement')}
+          >
+            <Segmented
+              label="New terminal placement"
+              value={settings.newTerminalPlacement}
+              onChange={(v) => save('newTerminalPlacement', v)}
+              options={[
+                { value: 'docked', label: 'Docked' },
+                { value: 'floating', label: 'Floating' },
+              ]}
+            />
+          </Row>
+          <Row label="Floating width" error={errors.floatingWidth} onReset={reset('floatingWidth')}>
+            <div className="flex items-center gap-2">
+              <DraftInput
+                error={errors.floatingWidth}
+                type="number"
+                min={320}
+                max={1600}
+                value={settings.floatingWidth}
+                aria-label="Floating window width"
+                onCommit={(v) => save('floatingWidth', Number(v))}
+                className="w-24 tabular-nums"
+              />
+              <span className="text-xs text-muted-foreground">px</span>
+            </div>
+          </Row>
+          <Row label="Floating height" error={errors.floatingHeight} onReset={reset('floatingHeight')}>
+            <div className="flex items-center gap-2">
+              <DraftInput
+                error={errors.floatingHeight}
+                type="number"
+                min={200}
+                max={1200}
+                value={settings.floatingHeight}
+                aria-label="Floating window height"
+                onCommit={(v) => save('floatingHeight', Number(v))}
+                className="w-24 tabular-nums"
+              />
+              <span className="text-xs text-muted-foreground">px</span>
+            </div>
+          </Row>
+        </Section>
+
         <Section title="Terminal" description="Font and cursor apply right away. The rest applies to new terminals.">
           <Row
             label="Start directory"

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { cn } from '@/lib/utils';
 import { Keyboard, Plug, Plus, SquareTerminal } from 'lucide-react';
 import TerminalDock from './terminal-dock';
 import { Button } from '@/components/ui/button';
@@ -83,10 +84,33 @@ function Empty({ title, action, onClick }) {
   );
 }
 
-export default function TerminalArea({ group, sessions, onAddGroup, onAddTerminal, onClose, onExit, onRename, onLayout, options, onApi, placementRef, onCreateGroup, leaderLabel = 'Ctrl+;', onOpenHooks }) {
+export default function TerminalArea({
+  group, groups = [], sessions, onAddGroup, onAddTerminal, onClose, onExit, onRename, onLayout, options, dock,
+  onApi, placementRef, onCreateGroup, leaderLabel = 'Ctrl+;', onOpenHooks, live = true,
+}) {
   const panes = group ? sessions.filter((s) => s.groupId === group.id) : [];
+  // Visited groups stay mounted. A group is created only once you open it, so the rest stay disconnected.
+  const [kept, setKept] = useState([]);
+  const keep = group && !kept.includes(group.id) ? [...kept, group.id] : kept;
+  if (keep !== kept) setKept(keep);
   if (!group) return onCreateGroup ? <FirstRun onCreate={onCreateGroup} leader={leaderLabel} onOpenHooks={onOpenHooks} /> : <Empty title="Create a group to start." action="New group" onClick={onAddGroup} />;
-  if (!panes.length) return <Empty title="This group has no terminals." action="New terminal" onClick={onAddTerminal} />;
-  // Keyed by group: switching groups builds a new dock (terminals reattach, as before phase 2).
-  return <TerminalDock key={group.id} group={group} sessions={sessions} onClose={onClose} onExit={onExit} onRename={onRename} onLayout={onLayout} options={options} onApi={onApi} placementRef={placementRef} />;
+  const open = groups.filter((g) => keep.includes(g.id) && sessions.some((s) => s.groupId === g.id));
+  if (!open.length) return <Empty title="This group has no terminals." action="New terminal" onClick={onAddTerminal} />;
+  return (
+    <div className="relative min-h-0 flex-1">
+      {open.map((g) => {
+        const active = live && g.id === group.id;
+        return (
+          <div key={g.id} className={cn('absolute inset-0 min-h-0 flex-col', active ? 'z-10 flex' : 'hidden')} inert={active ? undefined : true}>
+            <TerminalDock group={g} sessions={sessions} onClose={onClose} onExit={onExit} onRename={onRename} onLayout={onLayout} options={options} dock={dock} onApi={onApi} placementRef={placementRef} shown={active} />
+          </div>
+        );
+      })}
+      {!panes.length && (
+        <div className="absolute inset-0">
+          <Empty title="This group has no terminals." action="New terminal" onClick={onAddTerminal} />
+        </div>
+      )}
+    </div>
+  );
 }

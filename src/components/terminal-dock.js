@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useEffect, useReducer, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { DockviewReact } from 'dockview-react';
 import 'dockview-react/dist/styles/dockview.css';
 import { AppWindow, LayoutGrid, Maximize2, Minimize2, SquareTerminal, X } from 'lucide-react';
@@ -31,7 +31,7 @@ function TerminalPanel({ api, params }) {
   const ctx = useContext(DockContext);
   const session = ctx.sessions.get(params.sessionId);
   if (!session) return null;
-  return <TerminalPane session={session} panelApi={api} onExit={ctx.onExit} options={ctx.options} />;
+  return <TerminalPane session={session} panelApi={api} onExit={ctx.onExit} options={ctx.options} shown={ctx.shown} />;
 }
 
 function IconButton({ label, onClick, children, className }) {
@@ -102,7 +102,7 @@ function GroupActions({ api, containerApi, group }) {
           <LayoutGrid className="size-3.5" />
         </IconButton>
       ) : (
-        <IconButton label="Float window" onClick={() => containerApi.addFloatingGroup(group)}>
+        <IconButton label="Float window" onClick={() => containerApi.addFloatingGroup(group, floatOpts(ctx.dock))}>
           <AppWindow className="size-3.5" />
         </IconButton>
       )}
@@ -122,10 +122,16 @@ function GroupActions({ api, containerApi, group }) {
 const titleOf = (s) => s.title ?? s.name ?? 'shell';
 
 // Starting arrangement: columns first, then rows (1 → [a], 2 → [a|b], 3 → [a|b / c], …).
-// A new terminal goes next to the active window: `placement` is 'right' (default), 'below' or 'within' (a tab).
-function addPanel(api, session, index, ids, placement = 'right') {
+const floatOpts = (dock) => ({
+  width: dock?.floatingWidth ?? 640,
+  height: dock?.floatingHeight ?? 400,
+});
+
+// A new terminal goes next to the active window: `placement` is 'right' (default), 'below', 'within' (tab), or 'floating'.
+function addPanel(api, session, index, ids, placement = 'right', dock) {
   const base = { id: session.id, component: 'terminal', title: titleOf(session), params: { sessionId: session.id } };
   if (index === undefined) {
+    if (placement === 'floating') return api.addPanel({ ...base, floating: floatOpts(dock) });
     const ref = api.activePanel;
     return api.addPanel(ref ? { ...base, position: { referencePanel: ref.id, direction: placement } } : base);
   }
@@ -135,7 +141,7 @@ function addPanel(api, session, index, ids, placement = 'right') {
 }
 
 // Makes the panels match the group's sessions: adds new ones, removes gone ones, updates titles.
-function sync(api, panes, placementRef) {
+function sync(api, panes, placementRef, dock) {
   const wanted = new Map(panes.map((s) => [s.id, s]));
   for (const panel of [...api.panels]) {
     if (!wanted.has(panel.id)) api.removePanel(panel);
@@ -143,7 +149,7 @@ function sync(api, panes, placementRef) {
   for (const s of panes) {
     const panel = api.getPanel(s.id);
     if (!panel) {
-      addPanel(api, s, undefined, undefined, placementRef?.current || 'right');
+      addPanel(api, s, undefined, undefined, placementRef?.current || 'right', dock);
       if (placementRef) placementRef.current = null;
     }
     else if (panel.title !== titleOf(s)) panel.api.setTitle(titleOf(s));
@@ -152,17 +158,36 @@ function sync(api, panes, placementRef) {
 
 const components = { terminal: TerminalPanel };
 
-export default function TerminalDock({ group, sessions, onClose, onExit, onRename, onLayout, options, onApi, placementRef }) {
+export default function TerminalDock({
+  group, sessions, onClose, onExit, onRename, onLayout, options, dock, onApi, placementRef, shown = true,
+}) {
   const apiRef = useRef(null);
   const panes = sessions.filter((s) => s.groupId === group.id);
-  const ctx = { sessions: new Map(panes.map((s) => [s.id, s])), onClose, onExit, onRename, options };
+  const ctx = { sessions: new Map(panes.map((s) => [s.id, s])), onClose, onExit, onRename, options, dock, shown };
   const onLayoutRef = useRef(onLayout);
   onLayoutRef.current = onLayout;
+  const onApiRef = useRef(onApi);
+  onApiRef.current = onApi;
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+  const dockRef = useRef(dock);
+  dockRef.current = dock;
+  const rootRef = useRef(null);
   const key = panes.map((s) => `${s.id}:${titleOf(s)}`).join(',');
 
   useEffect(() => {
-    if (apiRef.current) sync(apiRef.current, panes, placementRef);
+    if (apiRef.current) sync(apiRef.current, panes, placementRef, dockRef.current);
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The app keeps every visited group's dock mounted. Only the one on screen owns keyboard focus.
+  // display:none drops the size, so measure again when this group comes back.
+  useLayoutEffect(() => {
+    const api = apiRef.current;
+    if (!shown || !api) return;
+    onApiRef.current?.(api);
+    const el = rootRef.current;
+    if (el && el.clientWidth && el.clientHeight) api.layout(el.clientWidth, el.clientHeight);
+  }, [shown]);
 
   // Don't clear apiRef here: StrictMode runs this cleanup once right after mount, while the dock lives on.
   useEffect(() => () => {
@@ -172,7 +197,7 @@ export default function TerminalDock({ group, sessions, onClose, onExit, onRenam
 
   return (
     <DockContext.Provider value={ctx}>
-      <div className="wt-dock min-h-0 flex-1">
+      <div ref={rootRef} className="wt-dock min-h-0 flex-1">
         <DockviewReact
           theme={THEME}
           components={components}
@@ -183,17 +208,22 @@ export default function TerminalDock({ group, sessions, onClose, onExit, onRenam
           singleTabMode="default"
           onReady={({ api }) => {
             apiRef.current = api;
-            onApi?.(api);
+            if (shownRef.current) onApiRef.current?.(api);
             // This page's last arrangement first (newest), else the one saved on the server.
             const saved = layouts.get(group.id) || group.layout;
             if (saved) {
               try { api.fromJSON(saved); } catch (_) { api.clear(); }
             }
             if (!api.panels.length) {
-              const ids = panes.map((s) => s.id);
-              panes.forEach((s, i) => addPanel(api, s, i, ids));
+              const d = dockRef.current;
+              if (panes.length === 1 && d?.newTerminalPlacement === 'floating') {
+                addPanel(api, panes[0], undefined, undefined, 'floating', d);
+              } else {
+                const ids = panes.map((s) => s.id);
+                panes.forEach((s, i) => addPanel(api, s, i, ids));
+              }
             }
-            sync(api, panes);
+            sync(api, panes, placementRef, dockRef.current);
             api.onDidLayoutChange(() => {
               if (apiRef.current !== api) return;
               const json = api.toJSON();

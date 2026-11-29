@@ -1,16 +1,17 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MonitorUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import '@xterm/xterm/css/xterm.css';
+import { createHold, drainHold, pushHold } from '@/lib/hold-output';
 import { TERMINAL_FONT, loadTerminalFont, terminalTheme } from '@/lib/terminal-theme';
 
 const DEFAULT_OPTIONS = { fontSize: 13, cursorStyle: 'block', cursorBlink: true, theme: 'dark' };
 
 // One terminal connected to one tmux session. The window chrome (title, close, drag) is the dock's tab.
 // The effect depends only on the session id: renaming or moving the window never reconnects.
-export default function TerminalPane({ session, panelApi, onExit, options = DEFAULT_OPTIONS }) {
+export default function TerminalPane({ session, panelApi, onExit, options = DEFAULT_OPTIONS, shown = true }) {
   const screenRef = useRef(null);
   const onExitRef = useRef(onExit);
   onExitRef.current = onExit;
@@ -24,6 +25,11 @@ export default function TerminalPane({ session, panelApi, onExit, options = DEFA
   optionsRef.current = options;
   const termRef = useRef(null);
   const fitRef = useRef(null);
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+  const holdRef = useRef(null);
+  if (!holdRef.current) holdRef.current = createHold();
+  const applyShownRef = useRef(null);
 
   useEffect(() => {
     const screen = screenRef.current;
@@ -71,10 +77,10 @@ export default function TerminalPane({ session, panelApi, onExit, options = DEFA
       fitRef.current = fitSafe;
 
       // WebGL joins box-drawing characters, but Chrome keeps only 16 live contexts and drops the
-      // oldest. So WebGL is on only while the window is visible; otherwise, and on context loss,
+      // oldest. So WebGL is on only while this window is on screen; otherwise, and on context loss,
       // the DOM renderer draws.
       const glOn = () => {
-        if (webgl || gone) return;
+        if (webgl || gone || !shownRef.current) return;
         try {
           const addon = new WebglAddon();
           addon.onContextLoss(() => { if (webgl === addon) glOff(); });
@@ -89,14 +95,33 @@ export default function TerminalPane({ session, panelApi, onExit, options = DEFA
         webgl = null;
         addon?.dispose();
       };
-      if (!panelApi || panelApi.isVisible) glOn();
+      const paint = () => {
+        if (gone || !shownRef.current) { glOff(); return; }
+        if (!panelApi || panelApi.isVisible) glOn();
+        else glOff();
+      };
+      // Off-screen groups keep the socket but do not parse output. Coming back applies it in one write.
+      const applyShown = () => {
+        if (gone || !termRef.current) return;
+        if (!shownRef.current) { glOff(); return; }
+        const { overflow, data } = drainHold(holdRef.current);
+        if (overflow) {
+          term.reset();
+          connect();
+          paint();
+          return;
+        }
+        if (data) term.write(data, paint);
+        else paint();
+      };
+      applyShownRef.current = applyShown;
       if (panelApi) {
         subs.push(panelApi.onDidVisibilityChange(({ isVisible }) => {
-          if (isVisible) { glOn(); requestAnimationFrame(fitSafe); } else glOff();
+          if (isVisible && shownRef.current) { glOn(); requestAnimationFrame(fitSafe); } else glOff();
         }));
         // Selecting a window (tab click, drop, keyboard later) sends typing to its terminal.
         subs.push(panelApi.onDidActiveChange(({ isActive }) => {
-          if (isActive) requestAnimationFrame(() => { if (!gone) term.focus(); });
+          if (isActive && shownRef.current) requestAnimationFrame(() => { if (!gone) term.focus(); });
         }));
       }
 
@@ -108,6 +133,7 @@ export default function TerminalPane({ session, panelApi, onExit, options = DEFA
       let exited = false;
       const connect = () => {
         if (gone) return;
+        if (ws && ws.readyState < 2) ws.close();
         const sock = new WebSocket(`${proto}//${location.host}/ws?id=${sessionRef.current.id}`);
         ws = sock;
         sock.binaryType = 'arraybuffer';
@@ -123,7 +149,9 @@ export default function TerminalPane({ session, panelApi, onExit, options = DEFA
             }
             return;
           }
-          term.write(new Uint8Array(ev.data));
+          const bytes = new Uint8Array(ev.data);
+          if (shownRef.current) term.write(bytes);
+          else pushHold(holdRef.current, bytes);
         });
         sock.addEventListener('close', (ev) => {
           if (!gone && ws === sock && ev.code === 4001) setTaken(true);
@@ -131,11 +159,13 @@ export default function TerminalPane({ session, panelApi, onExit, options = DEFA
       };
       connectRef.current = () => {
         setTaken(false);
+        holdRef.current = createHold();
         term.reset(); // the server replays the screen on attach
         connect();
         term.focus();
       };
       connect();
+      applyShown();
       subs.push(term.onData((data) => {
         if (ws && ws.readyState === 1) ws.send(new TextEncoder().encode(data));
       }));
@@ -152,10 +182,13 @@ export default function TerminalPane({ session, panelApi, onExit, options = DEFA
       connectRef.current = null;
       termRef.current = null;
       fitRef.current = null;
+      applyShownRef.current = null;
       webgl?.dispose();
       term?.dispose();
     };
   }, [session.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useLayoutEffect(() => { applyShownRef.current?.(); }, [shown]);
 
   useEffect(() => {
     const term = termRef.current;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Folder, MoreHorizontal, Pencil, Plus, Settings, SquareTerminal, Trash2 } from 'lucide-react';
 import {
   Sidebar,
@@ -30,6 +30,8 @@ import { GroupUsage, MemoryIndicator } from './usage-display';
 import StatusIndicator, { mostUrgent } from './status-indicator';
 import { cn } from '@/lib/utils';
 
+const DRAG_THRESHOLD = 5;
+
 function Initial({ name }) {
   return (
     <span className="flex size-4 shrink-0 items-center justify-center rounded-[4px] bg-sidebar-border text-[10px] font-semibold uppercase leading-none text-sidebar-foreground">
@@ -46,30 +48,135 @@ function reorder(ids, id, target, after) {
   return rest;
 }
 
+function pickTarget(clientY, dragId, groups, itemRefs) {
+  const rows = groups
+    .filter((g) => g.id !== dragId)
+    .map((g) => {
+      const el = itemRefs.current[g.id];
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { id: g.id, top: r.top, height: r.height };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.top - b.top);
+  if (!rows.length) return null;
+  for (const row of rows) {
+    if (clientY < row.top + row.height / 2) return { over: row.id, after: false };
+  }
+  const last = rows[rows.length - 1];
+  return { over: last.id, after: true };
+}
+
+function stackTops(ids, heights) {
+  const tops = {};
+  let y = 0;
+  for (const id of ids) {
+    tops[id] = y;
+    y += heights[id] ?? 0;
+  }
+  return tops;
+}
+
 export default function AppSidebar({
   groups, sessions, current, editing, onEdit, onSelect, onAdd, onRename, onSetDir, onRemove, onReorder,
   settingsOpen, onOpenSettings, usage, memoryThreshold,
 }) {
   const { state } = useSidebar();
   const collapsed = state === 'collapsed';
-  const [drag, setDrag] = useState(null); // { id, over, after }
+  const [drag, setDrag] = useState(null);
+  const [shifts, setShifts] = useState({});
+  const itemRefs = useRef({});
+  const dragRef = useRef(null);
+  const pendingRef = useRef(null);
+  const groupsRef = useRef(groups);
+  const onReorderRef = useRef(onReorder);
+  groupsRef.current = groups;
+  onReorderRef.current = onReorder;
+  dragRef.current = drag;
 
-  const dropProps = (g) => ({
-    onDragOver: (e) => {
-      if (!drag || drag.id === g.id) return;
-      e.preventDefault();
-      const r = e.currentTarget.getBoundingClientRect();
-      const after = e.clientY > r.top + r.height / 2;
-      if (drag.over !== g.id || drag.after !== after) setDrag({ ...drag, over: g.id, after });
-    },
-    onDrop: (e) => {
-      e.preventDefault();
-      if (drag && drag.over && drag.id !== drag.over) {
-        onReorder(reorder(groups.map((x) => x.id), drag.id, drag.over, drag.after));
+  useLayoutEffect(() => {
+    if (!drag?.over) {
+      setShifts({});
+      return;
+    }
+    const ids = groups.map((g) => g.id);
+    const heights = Object.fromEntries(ids.map((id) => [id, itemRefs.current[id]?.offsetHeight ?? 0]));
+    const naturalTops = stackTops(ids, heights);
+    const preview = reorder(ids, drag.id, drag.over, drag.after);
+    const previewTops = stackTops(preview, heights);
+    const next = {};
+    for (const id of ids) {
+      if (id === drag.id) continue;
+      const dy = previewTops[id] - naturalTops[id];
+      if (dy) next[id] = dy;
+    }
+    setShifts(next);
+  }, [drag?.id, drag?.over, drag?.after, groups]);
+
+  useEffect(() => {
+    const finish = () => {
+      pendingRef.current = null;
+      const active = dragRef.current;
+      dragRef.current = null;
+      document.body.style.userSelect = '';
+      document.body.style.cursor = '';
+      if (active?.over && active.id !== active.over) {
+        const ids = groupsRef.current.map((g) => g.id);
+        onReorderRef.current(reorder(ids, active.id, active.over, active.after));
       }
       setDrag(null);
-    },
-  });
+      setShifts({});
+    };
+
+    const onPointerMove = (e) => {
+      const pending = pendingRef.current;
+      if (pending && !dragRef.current) {
+        if (Math.hypot(e.clientX - pending.x, e.clientY - pending.y) < DRAG_THRESHOLD) return;
+        const el = itemRefs.current[pending.id];
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        const next = {
+          id: pending.id,
+          over: null,
+          after: false,
+          x: rect.left,
+          y: rect.top,
+          w: rect.width,
+          h: rect.height,
+          offsetX: pending.x - rect.left,
+          offsetY: pending.y - rect.top,
+        };
+        dragRef.current = next;
+        setDrag(next);
+        document.body.style.userSelect = 'none';
+        document.body.style.cursor = 'grabbing';
+        pendingRef.current = null;
+      }
+      const active = dragRef.current;
+      if (!active) return;
+      const pick = pickTarget(e.clientY, active.id, groupsRef.current, itemRefs);
+      const next = {
+        ...active,
+        x: e.clientX - active.offsetX,
+        y: e.clientY - active.offsetY,
+        over: pick?.over ?? active.over,
+        after: pick?.after ?? active.after,
+      };
+      dragRef.current = next;
+      setDrag(next);
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+    };
+  }, []);
+
+  const ghost = drag && !collapsed ? groups.find((g) => g.id === drag.id) : null;
 
   return (
     <Sidebar collapsible="icon">
@@ -100,22 +207,23 @@ export default function AppSidebar({
                 const urgent = mostUrgent(groupSessions.map((s) => s.status?.state));
                 const active = g.id === current;
                 const isEditing = editing === g.id && !collapsed;
-                const marker = drag && drag.over === g.id;
+                const dragging = drag?.id === g.id;
                 return (
                   <SidebarMenuItem
                     key={g.id}
-                    draggable={!isEditing}
-                    onDragStart={(e) => {
-                      e.dataTransfer.effectAllowed = 'move';
-                      e.dataTransfer.setData('text/plain', g.name);
-                      setDrag({ id: g.id, over: null, after: false });
+                    ref={(el) => { itemRefs.current[g.id] = el; }}
+                    onPointerDown={(e) => {
+                      if (isEditing || collapsed || e.button !== 0) return;
+                      if (e.target.closest('[data-sidebar="menu-action"]')) return;
+                      pendingRef.current = { id: g.id, x: e.clientX, y: e.clientY };
                     }}
-                    onDragEnd={() => setDrag(null)}
-                    {...dropProps(g)}
+                    style={{
+                      transform: shifts[g.id] != null ? `translateY(${shifts[g.id]}px)` : undefined,
+                      transition: drag ? 'transform 180ms cubic-bezier(0.25, 1, 0.5, 1)' : undefined,
+                    }}
                     className={cn(
-                      drag?.id === g.id && 'opacity-50',
-                      marker && !drag.after && 'before:absolute before:inset-x-2 before:-top-px before:h-0.5 before:rounded-full before:bg-primary',
-                      marker && drag.after && 'after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full after:bg-primary',
+                      dragging && 'opacity-0',
+                      !isEditing && !collapsed && 'touch-none',
                     )}
                   >
                     {isEditing ? (
@@ -133,7 +241,10 @@ export default function AppSidebar({
                         isActive={active && !settingsOpen}
                         tooltip={g.dir ? `${g.name} · ${g.dir}` : g.name}
                         onClick={() => onSelect(g.id)}
-                        className="relative h-auto min-h-8 py-1.5 group-has-data-[sidebar=menu-action]/menu-item:pr-16 data-[active=true]:before:absolute data-[active=true]:before:inset-y-1.5 data-[active=true]:before:left-0 data-[active=true]:before:w-0.5 data-[active=true]:before:rounded-full data-[active=true]:before:bg-primary"
+                        className={cn(
+                          'relative h-auto min-h-8 py-1.5 group-has-data-[sidebar=menu-action]/menu-item:pr-16 data-[active=true]:before:absolute data-[active=true]:before:inset-y-1.5 data-[active=true]:before:left-0 data-[active=true]:before:w-0.5 data-[active=true]:before:rounded-full data-[active=true]:before:bg-primary',
+                          !collapsed && 'cursor-grab active:cursor-grabbing',
+                        )}
                       >
                         <span className="relative">
                           <Initial name={g.name} />
@@ -205,6 +316,15 @@ export default function AppSidebar({
         <MemoryIndicator machine={usage?.machine} threshold={memoryThreshold ?? 90} />
       </SidebarFooter>
       <SidebarRail />
+      {ghost && (
+        <div
+          className="fixed z-[200] pointer-events-none flex min-w-0 items-center gap-2 rounded-md border border-primary/40 bg-sidebar px-2 py-1.5 text-sidebar-foreground shadow-lg ring-1 ring-primary/25"
+          style={{ left: drag.x, top: drag.y, width: drag.w, minHeight: drag.h }}
+        >
+          <Initial name={ghost.name} />
+          <span className="truncate text-sm">{ghost.name}</span>
+        </div>
+      )}
     </Sidebar>
   );
 }
