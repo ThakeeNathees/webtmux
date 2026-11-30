@@ -69,41 +69,40 @@ tailscale_line() {
 LOGIND_FILE="${WEB_TMUX_LOGIND_DIR:-/etc/systemd/logind.conf.d}/webtmux-stay-awake.conf"
 SUDOERS_FILE=/etc/sudoers.d/webtmux-tailscale
 SUDO_COMMANDS="/usr/bin/tailscale up, /usr/bin/tailscale down"
-SLEEP_TARGETS=(sleep.target suspend.target hibernate.target hybrid-sleep.target)
+AWAKE_BIN=/usr/local/bin/webtmux-awake
+AWAKE_SUDOERS=/etc/sudoers.d/webtmux-awake
+AWAKE_COMMANDS="$AWAKE_BIN on, $AWAKE_BIN off"
 user="$(id -un 2>/dev/null || true)"
 
-has_sudo_rule() {
+# Whether sudo already allows these commands without a password.
+allowed() {
   # sudo wraps long lines to the terminal's width, so join them first.
-  sudo -n -k -l 2>/dev/null | tr -s '[:space:]' ' ' | grep -qF "NOPASSWD: $SUDO_COMMANDS"
+  sudo -n -k -l 2>/dev/null | tr -s '[:space:]' ' ' | grep -qF "NOPASSWD: $1"
+}
+
+# Adds a sudo rule, checked first so a mistake cannot break sudo.
+add_rule() {
+  local rule
+  rule="$(mktemp)"
+  printf '%s ALL=(root) NOPASSWD: %s\n' "$user" "$2" > "$rule"
+  sudo visudo -cf "$rule" >/dev/null
+  sudo install -m 0440 -o root -g root "$rule" "$1"
+  rm -f "$rule"
 }
 
 is_operator() {
   tailscale debug prefs 2>/dev/null | grep -qE "\"OperatorUser\": *\"${user}\""
 }
 
-# Closing the lid locks the screen, since the laptop no longer sleeps.
-write_lid_settings() {
-  sudo mkdir -p "$(dirname "$LOGIND_FILE")"
-  sudo tee "$LOGIND_FILE" >/dev/null <<'EOF'
-[Login]
-HandleLidSwitch=lock
-HandleLidSwitchExternalPower=lock
-HandleLidSwitchDocked=ignore
-EOF
-}
-
-reload_logind() {
-  sudo systemctl reload systemd-logind || say "Restart the computer to apply the lid setting."
-}
-
 undo() {
   if [[ -f "$LOGIND_FILE" ]] && ask "Let this laptop sleep and hibernate again?"; then
-    sudo rm -f "$LOGIND_FILE"
-    sudo systemctl unmask "${SLEEP_TARGETS[@]}"
-    reload_logind
+    sudo "$ROOT/scripts/webtmux-awake.sh" off
     ok "Sleep is back to how the system had it."
   fi
-  if has_sudo_rule && ask "Remove the sudo rule the dashboard switch uses?"; then
+  if allowed "$AWAKE_COMMANDS" && ask "Remove the dashboard's permission to control sleep?"; then
+    sudo rm -f "$AWAKE_SUDOERS" "$AWAKE_BIN"
+  fi
+  if allowed "$SUDO_COMMANDS" && ask "Remove the sudo rule the dashboard switch uses?"; then
     sudo rm -f "$SUDOERS_FILE"
   fi
   if is_operator && ask "Stop ${user} from changing Tailscale settings without sudo?"; then
@@ -180,17 +179,13 @@ fi
 # Without a rule, only root may connect or disconnect, and the dashboard switch cannot do it.
 if [[ "$running" == 1 ]]; then
   switch=0
-  if has_sudo_rule; then
+  if allowed "$SUDO_COMMANDS"; then
     ok "The dashboard switch can already turn Tailscale off and on."
     switch=1
   elif [[ ! -x /usr/bin/tailscale ]]; then
     say "Tailscale is not at /usr/bin/tailscale, so no sudo rule was added."
   elif ask "Let the dashboard switch turn Tailscale off and on? This adds a sudo rule so ${user} can run only 'tailscale up' and 'tailscale down' without a password."; then
-    rule="$(mktemp)"
-    printf '%s ALL=(root) NOPASSWD: %s\n' "$user" "$SUDO_COMMANDS" > "$rule"
-    sudo visudo -cf "$rule" >/dev/null
-    sudo install -m 0440 -o root -g root "$rule" "$SUDOERS_FILE"
-    rm -f "$rule"
+    add_rule "$SUDOERS_FILE" "$SUDO_COMMANDS"
     ok "The dashboard switch can turn Tailscale off and on."
     switch=1
   else
@@ -205,8 +200,7 @@ fi
 
 if [[ -f "$LOGIND_FILE" ]] && grep -q '^HandleLidSwitch.*=ignore' <(grep -v Docked "$LOGIND_FILE"); then
   if ask "Closing the lid does not lock this laptop. Change that, so it locks and stays awake?"; then
-    write_lid_settings
-    reload_logind
+    sudo "$ROOT/scripts/webtmux-awake.sh" on
     ok "Closing the lid now locks the screen."
   else
     say "Closing the lid still leaves the screen unlocked."
@@ -216,12 +210,20 @@ fi
 if masked; then
   ok "Suspend and hibernate are already disabled, so a locked screen stays reachable."
 elif ask "Sleep is what drops the laptop off the network. Disable suspend and hibernate, and lock the screen when the lid closes? It will not sleep, and the battery drains if it is unplugged."; then
-  write_lid_settings
-  sudo systemctl mask "${SLEEP_TARGETS[@]}"
-  reload_logind
+  sudo "$ROOT/scripts/webtmux-awake.sh" on
   ok "Suspend and hibernate are disabled. Closing the lid locks the screen and the laptop stays on."
 else
   say "Sleep stays as it is. Locking the screen still leaves Tailscale running, but the laptop drops off if it suspends."
+fi
+
+if allowed "$AWAKE_COMMANDS"; then
+  ok "The dashboard can already switch keeping awake on and off."
+elif ask "Add the Keep awake switch to the dashboard? This lets ${user}, and so anyone logged in to webtmux, turn sleep off and on without a password."; then
+  sudo install -m 0755 -o root -g root "$ROOT/scripts/webtmux-awake.sh" "$AWAKE_BIN"
+  add_rule "$AWAKE_SUDOERS" "$AWAKE_COMMANDS"
+  ok "The Keep awake switch is ready."
+else
+  say "The Keep awake switch on the dashboard will not work."
 fi
 
 host="$(unit_value WEB_TMUX_HOST)"

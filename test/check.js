@@ -81,6 +81,7 @@ function setupStubs(dir, systemctl) {
   fs.writeFileSync(`${dir}/sudo`, `#!/bin/sh
 if [ "$*" = "-n -k -l" ]; then
   echo "    (root) NOPASSWD: /usr/bin/tailscale up, /usr/bin/tailscale down"
+  echo "    (root) NOPASSWD: /usr/local/bin/webtmux-awake on, /usr/local/bin/webtmux-awake off"
   exit 0
 fi
 echo "sudo should not run: $*" >&2
@@ -161,6 +162,23 @@ assert.equal(fresh.status, 0, fresh.stdout + fresh.stderr);
 assert.match(fresh.stdout, /webtmux stays on this machine only/);
 assert.match(fresh.stdout, /open http:\/\/100\.9\.9\.9:8787/);
 
+// The root helper, run unprivileged against a temporary folder and a stand-in systemctl.
+const awakeDir = fs.mkdtempSync(require('os').tmpdir() + '/webtmux-awake-');
+fs.writeFileSync(`${awakeDir}/systemctl`, `#!/bin/sh\necho "$*" >> "${awakeDir}/calls"\n`, { mode: 0o755 });
+const helper = (...args) => spawnSync(`${__dirname}/../scripts/webtmux-awake.sh`, args, {
+  encoding: 'utf8',
+  env: { ...process.env, WEB_TMUX_LOGIND_DIR: `${awakeDir}/logind`, WEB_TMUX_TEST_PATH: `${awakeDir}:/usr/bin:/bin` },
+});
+assert.equal(helper('on').status, 0);
+assert.match(fs.readFileSync(`${awakeDir}/logind/webtmux-stay-awake.conf`, 'utf8'), /HandleLidSwitch=lock\n/);
+assert.equal(helper('off').status, 0);
+assert.ok(!fs.existsSync(`${awakeDir}/logind/webtmux-stay-awake.conf`));
+assert.equal(fs.readFileSync(`${awakeDir}/calls`, 'utf8'), [
+  'mask sleep.target suspend.target hibernate.target hybrid-sleep.target', 'reload systemd-logind',
+  'unmask sleep.target suspend.target hibernate.target hybrid-sleep.target', 'reload systemd-logind', '',
+].join('\n'));
+for (const args of [[], ['maybe'], ['on', 'extra']]) assert.notEqual(helper(...args).status, 0);
+
 const partialDir = fs.mkdtempSync(require('os').tmpdir() + '/webtmux-ts-');
 setupStubs(partialDir, `#!/bin/sh
 case "$*" in
@@ -170,9 +188,11 @@ case "$*" in
   *) echo "unexpected systemctl: $*" >&2; exit 1 ;;
 esac
 `);
+// This one has no sudo rules yet.
+fs.writeFileSync(`${partialDir}/sudo`, '#!/bin/sh\nexit 99\n');
 const partial = spawnSync('bash', [setupScript], {
   encoding: 'utf8',
-  input: 'n\nn\nn\n',
+  input: 'n\nn\nn\nn\n',
   env: {
     ...process.env, PATH: `${partialDir}:${process.env.PATH}`, XDG_CONFIG_HOME: `${partialDir}/config`,
     WEB_TMUX_LOGIND_DIR: `${partialDir}/logind`,
@@ -185,6 +205,7 @@ assert.match(partial.stdout, /Left tailscaled disabled/);
 assert.match(partial.stdout, /not on your tailnet yet/);
 assert.match(partial.stdout, /Sleep is what drops the laptop[\s\S]*\[y\/n\]/);
 assert.match(partial.stdout, /Sleep stays as it is/);
+assert.match(partial.stdout, /Add the Keep awake switch[\s\S]*\[y\/n\]/);
 assert.match(partial.stdout, /Let your phone reach webtmux[\s\S]*\[y\/n\]/);
 assert.match(partial.stdout, /webtmux stays on this machine only/);
 assert.doesNotMatch(partial.stdout, /Log in now/);
@@ -1069,6 +1090,7 @@ if [ -f "${failing}" ]; then echo "Access denied: $1" >&2; exit 1; fi
 `, { mode: 0o755 });
   // A stand-in sudo too, so a refused command can never reach the real one.
   fs.writeFileSync(path.join(stubDir, 'sudo'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(stubDir, 'systemctl'), '#!/bin/sh\nfor t in 1 2 3 4; do echo masked; done\n', { mode: 0o755 });
   const env = {
     WEB_TMUX_HOST: '0.0.0.0', WEB_TMUX_ALLOW: `${address}/32`, PATH: `${stubDir}:${process.env.PATH}`,
   };
@@ -1174,6 +1196,14 @@ if [ -f "${failing}" ]; then echo "Access denied: $1" >&2; exit 1; fi
     fs.rmSync(failing);
     here = await client(serverPort);
     assert.equal((await here.call('POST', '/api/remote', { on: true })).body.exposed, true);
+
+    // Keep awake: this sudo stand-in refuses, and the dashboard is told how to allow it.
+    here = await client(serverPort);
+    const refusedAwake = await here.call('POST', '/api/awake', { on: false });
+    assert.match(refusedAwake.body.error, /setup-tailscale/);
+    assert.deepEqual([refusedAwake.body.supported, refusedAwake.body.on], [true, true]);
+    assert.equal((await here.call('POST', '/api/awake', { on: 'no' })).status, 400);
+    assert.equal((await fetch(`${base}/api/awake`, { method: 'POST', headers: { origin: base }, body: '{"on":false}' })).status, 401);
 
     // Changing the password ends other devices' logins, open terminals included.
     const old = (await login(password, { origin: base })).headers.get('set-cookie').split(';')[0];

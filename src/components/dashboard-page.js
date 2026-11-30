@@ -89,7 +89,61 @@ function accessText(remote) {
   return 'Closed. webtmux only listens on this machine.';
 }
 
-export default function DashboardPage({ tailscale, remote, onRemote, phone = false }) {
+function SleepCard({ awake, onAwake }) {
+  const [asking, setAsking] = useState(null); // the value being confirmed: true, false or null
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  if (!awake?.supported) return null;
+
+  const change = async (next) => {
+    setAsking(null);
+    setBusy(true);
+    setMessage('');
+    try {
+      const res = await onAwake(next);
+      if (res?.error) setMessage(res.error);
+    } catch (err) {
+      setMessage(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="rounded-xl border bg-card shadow-window">
+      <header className="flex items-center justify-between gap-4 px-5 py-3.5">
+        <div>
+          <h2 className="text-sm font-semibold">Keep awake</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {awake.on ? 'This machine never sleeps, so it stays reachable.' : 'This machine can sleep, and is unreachable while it does.'}
+          </p>
+        </div>
+        <Switch aria-label="Keep awake" checked={awake.on} disabled={busy} onCheckedChange={(next) => setAsking(next)} />
+      </header>
+      {message && <p className="border-t px-5 py-3.5 text-xs text-destructive" role="alert">{message}</p>}
+      <AlertDialog open={asking !== null} onOpenChange={(open) => { if (!open) setAsking(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{asking ? 'Keep this machine awake?' : 'Let this machine sleep?'}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {asking
+                ? 'Suspend and hibernate are disabled, and closing the lid locks the screen. The battery drains if it is unplugged.'
+                : 'If the lid is closed, it may sleep right away. You cannot reach it or switch this back until someone wakes it.'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction variant={asking ? 'default' : 'destructive'} onClick={() => change(asking)}>
+              {asking ? 'Keep awake' : 'Allow sleep'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
+  );
+}
+
+export default function DashboardPage({ tailscale, remote, onRemote, awake, onAwake, phone = false }) {
   const [asking, setAsking] = useState(null); // the value being confirmed: true, false or null
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -200,6 +254,8 @@ export default function DashboardPage({ tailscale, remote, onRemote, phone = fal
             </div>
           )}
         </section>
+
+        <SleepCard awake={awake} onAwake={onAwake} />
 
         <section className="overflow-hidden rounded-xl border bg-card shadow-window">
           <header className="border-b px-5 py-3.5">

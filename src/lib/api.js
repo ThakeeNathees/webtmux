@@ -6,6 +6,7 @@ const usage = require('./usage');
 const hooks = require('./hooks');
 const { tailscaleStatus } = require('./tailscale');
 const remote = require('./remote');
+const { awakeStatus, setAwake } = require('./awake');
 const { capture, contentType } = require('./screenshot');
 
 const SMALL_BODY = 4 * 1024;
@@ -51,9 +52,10 @@ function readBody(req, limit = SMALL_BODY) {
 const routes = [
   ['GET', /^\/api\/state$/, () => ({
     status: 200,
-    body: { ...termux.snapshot(), settings: settings.getSettings(), usage: usage.usageSnapshot(), tailscale: tailscaleStatus(), remote: remote.info() },
+    body: { ...termux.snapshot(), settings: settings.getSettings(), usage: usage.usageSnapshot(), tailscale: tailscaleStatus(), remote: remote.info(), awake: awakeStatus() },
   })],
   ['POST', /^\/api\/remote$/, async (_p, req) => remote.setRemote((await readBody(req)).on, termux.isLoopback(req))],
+  ['POST', /^\/api\/awake$/, async (_p, req) => setAwake((await readBody(req)).on)],
   ['POST', /^\/api\/screenshot$/, () => {
     const image = capture();
     return { status: 200, raw: image, type: contentType(image) };

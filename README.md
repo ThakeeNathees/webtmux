@@ -76,7 +76,7 @@ The list replaces the default, so keep `100.64.0.0/10` (Tailscale) in it. Both t
 
 ### Keeping the laptop reachable
 
-The setup script can disable sleep and make closing the lid lock the screen. `scripts/setup-tailscale.sh --undo` takes back its system settings.
+The setup script can disable sleep and make closing the lid lock the screen. It can also add the **Keep awake** switch to the Dashboard, which turns this on and off, from the phone too. For that it installs `/usr/local/bin/webtmux-awake` and a sudo rule for only its `on` and `off`. Allowing sleep with the lid closed can put the laptop to sleep right away. `scripts/setup-tailscale.sh --undo` takes back the system settings.
 
 ### Turning it off
 

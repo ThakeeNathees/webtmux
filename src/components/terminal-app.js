@@ -251,6 +251,12 @@ export default function TerminalApp() {
     return res;
   };
 
+  const changeAwake = async (on) => {
+    const res = await api('/api/awake', send('POST', { on }));
+    await load();
+    return res;
+  };
+
   const openSettings = run(async () => {
     setEditing(null);
     setView('settings');
@@ -511,6 +517,7 @@ export default function TerminalApp() {
       <>
         <MobileApp
           onRemote={changeRemote}
+        onAwake={changeAwake}
           state={state}
           note={note}
           options={terminalOptions}
@@ -564,7 +571,7 @@ export default function TerminalApp() {
               <h1 className="text-sm font-semibold">Dashboard</h1>
               {note && <p className="truncate text-xs text-destructive" role="alert">{note}</p>}
             </header>
-            <DashboardPage tailscale={state.tailscale} remote={state.remote} onRemote={changeRemote} />
+            <DashboardPage tailscale={state.tailscale} remote={state.remote} onRemote={changeRemote} awake={state.awake} onAwake={changeAwake} />
           </>
         )}
         {view === 'settings' && (
