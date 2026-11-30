@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const auth = require('./auth');
 const settings = require('./settings');
 const usage = require('./usage');
 const hooks = require('./hooks');
@@ -55,10 +56,10 @@ function isLoopback(req) {
   return address === '::1' || /^(::ffff:)?127\./.test(address);
 }
 
-// Another device must hold the cookie (given out only after a password login) for everything,
-// and any Origin it sends must be the address it connected to.
-function allowRemote(req, token) {
-  if (!sameToken(cookieToken(req.headers.cookie), token)) return false;
+// Another device must hold its own login cookie (given out only after the password) for
+// everything, and any Origin it sends must be the address it connected to.
+function allowRemote(req, validLogin) {
+  if (!validLogin(cookieToken(req.headers.cookie))) return false;
   const host = req.headers.host || '';
   const origin = req.headers.origin || '';
   if (!host || (origin && origin !== `http://${host}`)) return false;
@@ -66,8 +67,8 @@ function allowRemote(req, token) {
   return Boolean(origin) || (req.method === 'GET' && !pathname.startsWith('/ws'));
 }
 
-function allow(req, port, token) {
-  if (!isLoopback(req)) return allowRemote(req, token);
+function allow(req, port, token, validLogin = auth.validSession) {
+  if (!isLoopback(req)) return allowRemote(req, validLogin);
   const host = req.headers.host || '';
   if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return false;
   const origin = req.headers.origin || '';
@@ -134,6 +135,7 @@ function tmuxEnv() {
   delete env.WEB_TMUX_TOKEN;
   delete env.TERMUX_TOKEN;
   delete env.WEB_TMUX_HOST; // listen address, for webtmux only
+  delete env.WEB_TMUX_ALLOW;
   delete env.PORT; // listen port; a shell that inherits it sends its own servers to webtmux's port
   return env;
 }

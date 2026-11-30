@@ -19,9 +19,10 @@ service_path() {
 }
 
 render_unit() {
-  local root=$1 node=$2 port=$3 path=$4 host=${5:-}
+  local root=$1 node=$2 port=$3 path=$4 host=${5:-} allow=${6:-}
   [[ "$port" =~ ^[0-9]+$ ]] || { echo "webtmux: PORT must be a number" >&2; return 1; }
   [[ "$host" =~ ^[0-9.]*$ ]] || { echo "webtmux: WEB_TMUX_HOST must be an IPv4 address" >&2; return 1; }
+  [[ "$allow" =~ ^[0-9./,]*$ ]] || { echo "webtmux: WEB_TMUX_ALLOW must be IPv4 ranges like 192.168.1.0/24" >&2; return 1; }
   cat <<EOF
 [Unit]
 Description=webtmux
@@ -32,6 +33,7 @@ WorkingDirectory=$root
 Environment=NODE_ENV=production
 Environment=PORT=$port
 Environment=WEB_TMUX_HOST=${host:-127.0.0.1}
+Environment=WEB_TMUX_ALLOW=$allow
 Environment=PATH=$path
 ExecStart=$node server.js
 Restart=on-failure
@@ -44,7 +46,7 @@ EOF
 
 write_unit() {
   mkdir -p "$UNIT_DIR"
-  render_unit "$ROOT" "$(command -v node)" "$PORT" "$(service_path)" "${WEB_TMUX_HOST:-}" > "$UNIT_FILE"
+  render_unit "$ROOT" "$(command -v node)" "$PORT" "$(service_path)" "${WEB_TMUX_HOST:-}" "${WEB_TMUX_ALLOW:-}" > "$UNIT_FILE"
 }
 
 port_in_use() {
@@ -54,7 +56,7 @@ port_in_use() {
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   case "${1:-}" in
-    render-unit) render_unit "${2:-}" "${3:-}" "${4:-}" "${5:-}" "${6:-}" ;;
+    render-unit) render_unit "${2:-}" "${3:-}" "${4:-}" "${5:-}" "${6:-}" "${7:-}" ;;
     *) echo "webtmux: source this file from the other scripts" >&2; exit 1 ;;
   esac
 fi

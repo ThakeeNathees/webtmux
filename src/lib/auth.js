@@ -11,12 +11,14 @@ const path = require('path');
 const { promisify } = require('util');
 
 const scrypt = promisify(crypto.scrypt);
-const MIN_LENGTH = 6;
+const MIN_LENGTH = 12;
+const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_BODY = 4 * 1024;
 const MAX_TRIES = 10;
 const WINDOW_MS = 60 * 1000;
 
 const tries = new Map(); // address -> { count, since }
+const sessions = new Map(); // another device's cookie -> { hash, expires }. Gone after a restart.
 
 function authPath(env = process.env) {
   const dir = env.WEB_TMUX_CONFIG_DIR
@@ -45,12 +47,30 @@ async function setPassword(password) {
   return file;
 }
 
+// Resolves to the stored hash the password matched, which createSession ties the login to.
 async function checkPassword(password) {
   const auth = readAuth();
   if (!auth) return false;
   const got = await scrypt(password, auth.salt, 64);
-  return crypto.timingSafeEqual(got, Buffer.from(auth.hash, 'hex'));
+  return crypto.timingSafeEqual(got, Buffer.from(auth.hash, 'hex')) && auth.hash;
 }
+
+function createSession(hash, now = Date.now()) {
+  const id = crypto.randomBytes(32).toString('hex');
+  sessions.set(id, { hash, expires: now + SESSION_MS });
+  return id;
+}
+
+// A login ends when it expires or the password changes, even if another process changed it.
+function validSession(id, now = Date.now()) {
+  const session = sessions.get(id);
+  if (!session) return false;
+  if (now < session.expires && readAuth()?.hash === session.hash) return true;
+  sessions.delete(id);
+  return false;
+}
+
+const revokeSessions = () => sessions.clear();
 
 // Counts the attempt before the password is checked, so parallel guesses can't slip past the limit.
 function takeTry(address, now = Date.now()) {
@@ -114,7 +134,7 @@ function readForm(req) {
 
 // Handles a request from another device that has no valid cookie yet, plus the login form itself.
 // `authorised` is the access check's answer; false from here means the server should carry on.
-async function handleRemote(req, res, token, authorised) {
+async function handleRemote(req, res, authorised) {
   const pathname = (req.url || '/').split('?')[0];
   if (pathname === '/login') {
     if (req.method !== 'POST') {
@@ -131,7 +151,7 @@ async function handleRemote(req, res, token, authorised) {
       page(res, 429, 'Too many attempts. Wait a minute.');
       return true;
     }
-    let ok = false;
+    let ok = false; // the matched hash after a right password
     try { ok = await checkPassword((await readForm(req)).get('password') || ''); } catch (_) { /* refused */ }
     if (!ok) {
       page(res, 401, 'Wrong password.');
@@ -140,7 +160,7 @@ async function handleRemote(req, res, token, authorised) {
     tries.delete(address);
     res.writeHead(303, {
       location: '/',
-      'set-cookie': `termux=${token}; HttpOnly; SameSite=Strict; Path=/`,
+      'set-cookie': `termux=${createSession(ok)}; HttpOnly; SameSite=Strict; Path=/`,
       'cache-control': 'no-store',
     });
     res.end();
@@ -157,4 +177,7 @@ async function handleRemote(req, res, token, authorised) {
   return true;
 }
 
-module.exports = { authPath, hasPassword, setPassword, checkPassword, takeTry, handleRemote, MIN_LENGTH, MAX_TRIES };
+module.exports = {
+  authPath, hasPassword, setPassword, checkPassword, createSession, validSession, revokeSessions,
+  takeTry, handleRemote, MIN_LENGTH, MAX_TRIES, SESSION_MS,
+};

@@ -5,6 +5,8 @@ const settings = require('./settings');
 const usage = require('./usage');
 const hooks = require('./hooks');
 const { tailscaleStatus } = require('./tailscale');
+const remote = require('./remote');
+const { capture, contentType } = require('./screenshot');
 
 const SMALL_BODY = 4 * 1024;
 const LAYOUT_BODY = termux.MAX_LAYOUT_BYTES + 1024;
@@ -49,8 +51,13 @@ function readBody(req, limit = SMALL_BODY) {
 const routes = [
   ['GET', /^\/api\/state$/, () => ({
     status: 200,
-    body: { ...termux.snapshot(), settings: settings.getSettings(), usage: usage.usageSnapshot(), tailscale: tailscaleStatus() },
+    body: { ...termux.snapshot(), settings: settings.getSettings(), usage: usage.usageSnapshot(), tailscale: tailscaleStatus(), remote: remote.info() },
   })],
+  ['POST', /^\/api\/remote$/, async (_p, req) => remote.setRemote((await readBody(req)).on, termux.isLoopback(req))],
+  ['POST', /^\/api\/screenshot$/, () => {
+    const image = capture();
+    return { status: 200, raw: image, type: contentType(image) };
+  }],
   ['GET', /^\/api\/usage$/, () => ({ status: 200, body: usage.usageSnapshot() })],
   ['GET', /^\/api\/settings$/, () => ({ status: 200, body: { settings: settings.getSettings(), defaults: settings.DEFAULTS } })],
   ['PATCH', /^\/api\/settings$/, async (_p, req) => settings.updateSettings(await readBody(req))],
@@ -108,6 +115,11 @@ async function handleApi(req, res) {
       pathMatched = true;
       if (method !== req.method) continue;
       const result = await handler(m.slice(1), req);
+      if (result.raw) {
+        res.writeHead(result.status, { 'content-type': result.type, 'cache-control': 'no-store' });
+        res.end(result.raw);
+        return true;
+      }
       send(res, result.status, result.body);
       return true;
     }

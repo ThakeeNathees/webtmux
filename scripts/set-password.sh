@@ -14,7 +14,9 @@ if [[ -t 0 ]]; then
   [[ "$first" == "$second" ]] || { echo "webtmux: passwords do not match" >&2; exit 1; }
   password=$first
 else
-  IFS= read -r password || password=
+  # read reports failure on a last line with no newline, but still fills the variable.
+  password=
+  IFS= read -r password || true
 fi
 
 # The hash lives in src/lib/auth.js. Passing it on stdin keeps it out of the process list.

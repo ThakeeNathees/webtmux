@@ -1,7 +1,19 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 
 function label(info) {
   if (!info.installed) return 'Not installed';
@@ -24,10 +36,110 @@ function Field({ name, value }) {
   );
 }
 
-export default function DashboardPage({ tailscale, phone = false }) {
+function ShotZoom({ src, onClose }) {
+  const box = useRef(null);
+  const scaleRef = useRef(1);
+  const pinch = useRef(null);
+  const [scale, setScale] = useState(1);
+  useEffect(() => {
+    const el = box.current;
+    const start = (e) => {
+      if (e.touches.length !== 2) return;
+      const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      pinch.current = { dist, scale: scaleRef.current };
+    };
+    const move = (e) => {
+      if (e.touches.length !== 2 || !pinch.current) return;
+      e.preventDefault();
+      const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      const next = Math.min(5, Math.max(1, pinch.current.scale * (dist / pinch.current.dist)));
+      scaleRef.current = next;
+      setScale(next);
+    };
+    const end = () => { pinch.current = null; };
+    el.addEventListener('touchstart', start);
+    el.addEventListener('touchmove', move, { passive: false });
+    el.addEventListener('touchend', end);
+    return () => {
+      el.removeEventListener('touchstart', start);
+      el.removeEventListener('touchmove', move);
+      el.removeEventListener('touchend', end);
+    };
+  }, []);
+  return (
+    <div ref={box} className="fixed inset-0 z-50 overflow-auto bg-black" onClick={onClose}>
+      <button type="button" className="fixed top-3 right-3 z-10 rounded-md bg-background px-3 py-2 text-sm font-medium" onClick={onClose}>
+        Close
+      </button>
+      <img
+        src={src}
+        alt="Desktop screenshot"
+        className="max-w-none"
+        style={{ width: `${scale * 100}%` }}
+        onClick={(e) => e.stopPropagation()}
+      />
+    </div>
+  );
+}
+
+function accessText(remote) {
+  if (!remote.allowed) return 'Blocked. webtmux only answers this machine.';
+  if (remote.beyondTailnet) return 'Open to your tailnet or other allowed networks, after logging in.';
+  if (remote.exposed) return 'Open to your tailnet only, after logging in.';
+  return 'Closed. webtmux only listens on this machine.';
+}
+
+export default function DashboardPage({ tailscale, remote, onRemote, phone = false }) {
+  const [asking, setAsking] = useState(null); // the value being confirmed: true, false or null
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [shot, setShot] = useState('');
+  const [zoom, setZoom] = useState(false);
+  const [shooting, setShooting] = useState(false);
+  const [shotError, setShotError] = useState('');
   const [port, setPort] = useState('');
   useEffect(() => { setPort(window.location.port || '8787'); }, []);
-  const up = tailscale?.installed && tailscale.state === 'Running' && tailscale.online && tailscale.ip && port;
+  useEffect(() => () => { if (shot) URL.revokeObjectURL(shot); }, [shot]);
+
+  const shoot = async () => {
+    setShooting(true);
+    setShotError('');
+    try {
+      const res = await fetch('/api/screenshot', { method: 'POST' });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || 'screenshot failed');
+      }
+      const url = URL.createObjectURL(await res.blob());
+      setShot((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return url;
+      });
+    } catch (err) {
+      setShotError(err.message);
+    } finally {
+      setShooting(false);
+    }
+  };
+  const connected = tailscale?.state === 'Running' || tailscale?.state === 'Starting';
+  // On while anything is still reachable, so it can always be switched off.
+  const on = Boolean(remote?.exposed || connected);
+  const up = remote?.exposed && tailscale?.installed && tailscale.state === 'Running' && tailscale.online && tailscale.ip && port;
+
+  const change = async (next) => {
+    setAsking(null);
+    setBusy(true);
+    setMessage('');
+    try {
+      const res = await onRemote(next);
+      if (res?.pending) setMessage('Turning off. This device will disconnect now.');
+      else if (res?.error) setMessage(res.error);
+    } catch (err) {
+      setMessage(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <div className="min-h-0 flex-1 overflow-auto">
       <div className="mx-auto flex max-w-2xl flex-col gap-6 px-4 py-5 sm:px-6 sm:py-8">
@@ -37,10 +149,29 @@ export default function DashboardPage({ tailscale, phone = false }) {
         </div>
 
         <section className="rounded-xl border bg-card shadow-window">
-          <header className="border-b px-5 py-3.5">
-            <h2 className="text-sm font-semibold">Tailscale</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">{tailscale ? label(tailscale) : 'Loading'}</p>
+          <header className="flex items-center justify-between gap-4 border-b px-5 py-3.5">
+            <div>
+              <h2 className="text-sm font-semibold">Tailscale</h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">{tailscale ? label(tailscale) : 'Loading'}</p>
+            </div>
+            {tailscale && remote && (
+              <Switch
+                aria-label="Connection for other devices"
+                checked={on}
+                disabled={busy}
+                onCheckedChange={(next) => setAsking(next)}
+              />
+            )}
           </header>
+          {remote && (
+            <div className="border-b px-5 py-3.5">
+              <p className="text-sm">{accessText(remote)}</p>
+              {!remote.allowed && connected && (
+                <p className="mt-1 text-xs text-muted-foreground">Tailscale is still connected. Switch off to disconnect it.</p>
+              )}
+              {message && <p className="mt-1 break-words text-xs text-destructive" role="alert">{message}</p>}
+            </div>
+          )}
           {tailscale && !tailscale.installed && (
             <p className="px-5 py-3.5 text-sm text-muted-foreground">Run scripts/setup-tailscale.sh to install it.</p>
           )}
@@ -69,7 +200,55 @@ export default function DashboardPage({ tailscale, phone = false }) {
             </div>
           )}
         </section>
+
+        <section className="overflow-hidden rounded-xl border bg-card shadow-window">
+          <header className="border-b px-5 py-3.5">
+            <h2 className="text-sm font-semibold">Desktop</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">A still of this screen. Tap the picture to zoom, and pinch with two fingers.</p>
+          </header>
+          <Button type="button" className="h-11 w-full rounded-none" disabled={shooting} onClick={shoot}>
+            {shooting ? 'Taking screenshot…' : 'Take screenshot'}
+          </Button>
+          {shotError && <p className="px-5 py-2 text-xs text-destructive" role="alert">{shotError}</p>}
+          {shot && (
+            <>
+              <button type="button" className="block w-full" aria-label="Zoom screenshot" onClick={() => setZoom(true)}>
+                <img src={shot} alt="Desktop screenshot" className="w-full" />
+              </button>
+              <div className="p-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-11 w-full rounded-md"
+                  onClick={() => { setZoom(false); setShot((prev) => { if (prev) URL.revokeObjectURL(prev); return ''; }); }}
+                >
+                  Clear
+                </Button>
+              </div>
+            </>
+          )}
+          {zoom && shot && <ShotZoom src={shot} onClose={() => setZoom(false)} />}
+        </section>
       </div>
+
+      <AlertDialog open={asking !== null} onOpenChange={(open) => { if (!open) setAsking(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{asking ? 'Turn the connection on?' : 'Turn the connection off?'}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {asking
+                ? 'Tailscale connects, and webtmux accepts devices on your tailnet again if it was installed with network access, plus any other networks you allowed.'
+                : 'Tailscale disconnects this whole machine, not just webtmux. webtmux stops accepting other devices and logs them out. If you are on one of them, you will lose access. Turn it on again from this machine.'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction variant={asking ? 'default' : 'destructive'} onClick={() => change(asking)}>
+              {asking ? 'Turn on' : 'Turn off'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

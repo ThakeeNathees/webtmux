@@ -218,7 +218,7 @@ function TerminalScreen({ session, options, onBack, onRename, onClose, onExit })
 
 export default function MobileApp({
   state, note, options, defaults, onLoadDefaults, onChangeSettings, onViewing,
-  onAddGroup, onAddTerminal, onRenameGroup, onRenameSession, onSetDir, onRemoveGroup, onCloseSession, onExit,
+  onRemote, onAddGroup, onAddTerminal, onRenameGroup, onRenameSession, onSetDir, onRemoveGroup, onCloseSession, onExit,
 }) {
   const { nav, go, back } = useHistoryNav();
   const area = useVisibleArea();
@@ -302,7 +302,7 @@ export default function MobileApp({
     screen = (
       <>
         <Header title="Dashboard" onBack={back} />
-        <DashboardPage phone tailscale={state.tailscale} />
+        <DashboardPage phone tailscale={state.tailscale} remote={state.remote} onRemote={onRemote} />
       </>
     );
   } else if (nav.screen === 'settings') {
