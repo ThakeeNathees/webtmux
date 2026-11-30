@@ -31,6 +31,121 @@ const badPort = spawnSync('bash', [
 ], { encoding: 'utf8' });
 assert.notEqual(badPort.status, 0);
 
+const { summarize, tailscaleStatus } = require('../src/lib/tailscale');
+const ts = summarize({
+  BackendState: 'Running',
+  Self: { HostName: 'laptop', DNSName: 'laptop.tailnet.ts.net.', TailscaleIPs: ['100.64.0.2', 'fd7a:115c::2'], Online: true },
+});
+assert.deepEqual(ts, {
+  installed: true, state: 'Running', hostname: 'laptop', dns: 'laptop.tailnet.ts.net', ip: '100.64.0.2', online: true, peers: [],
+});
+const withPeer = summarize({
+  BackendState: 'Running',
+  Self: { HostName: 'laptop', DNSName: 'laptop.tailnet.ts.net.', TailscaleIPs: ['100.64.0.2'], Online: true },
+  Peer: { a: { HostName: 'phone', DNSName: 'phone.tailnet.ts.net.', TailscaleIPs: ['100.64.0.3'], Online: false, OS: 'android' } },
+});
+assert.deepEqual(withPeer.peers, [{ hostname: 'phone', dns: 'phone.tailnet.ts.net', ip: '100.64.0.3', online: false, os: 'android' }]);
+assert.deepEqual(tailscaleStatus(() => ({ error: Object.assign(new Error('spawn'), { code: 'ENOENT' }) })), { installed: false });
+assert.deepEqual(tailscaleStatus(() => ({ status: 1, stdout: '' })), { installed: true, state: 'unavailable' });
+
+// setup-tailscale.sh skips finished steps and asks only for what is missing.
+function setupStubs(dir, systemctl) {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(`${dir}/sudo`, '#!/bin/sh\necho "sudo should not run: $*" >&2\nexit 99\n');
+  fs.writeFileSync(`${dir}/systemctl`, systemctl);
+  fs.writeFileSync(`${dir}/tailscale`, `#!/bin/sh
+if [ "$1" = status ]; then
+  printf '%s\\n' '{"BackendState":"Running","Self":{"HostName":"laptop","DNSName":"laptop.tail.ts.net.","TailscaleIPs":["100.9.9.9"],"Online":true}}'
+  exit 0
+fi
+echo "unexpected tailscale: $*" >&2
+exit 1
+`);
+  for (const name of ['sudo', 'systemctl', 'tailscale']) fs.chmodSync(`${dir}/${name}`, 0o755);
+}
+
+const setupScript = `${__dirname}/../scripts/setup-tailscale.sh`;
+const readyDir = fs.mkdtempSync(require('os').tmpdir() + '/webtmux-ts-');
+setupStubs(readyDir, `#!/bin/sh
+case "$*" in
+  "is-enabled tailscaled") echo enabled ;;
+  "is-active tailscaled") echo active ;;
+  is-enabled\\ *) echo masked ;;
+  *) echo "unexpected systemctl: $*" >&2; exit 1 ;;
+esac
+`);
+fs.mkdirSync(`${readyDir}/config/systemd/user`, { recursive: true });
+fs.writeFileSync(`${readyDir}/config/systemd/user/webtmux.service`, 'Environment=WEB_TMUX_HOST=0.0.0.0\nEnvironment=PORT=8787\n');
+const ready = spawnSync('bash', [setupScript], {
+  encoding: 'utf8',
+  input: '',
+  env: { ...process.env, PATH: `${readyDir}:${process.env.PATH}`, XDG_CONFIG_HOME: `${readyDir}/config` },
+});
+assert.equal(ready.status, 0, ready.stdout + ready.stderr);
+assert.match(ready.stdout, /Tailscale is already installed/);
+assert.match(ready.stdout, /tailscaled is already enabled and running/);
+assert.match(ready.stdout, /Already logged in at 100\.9\.9\.9 \(laptop\.tail\.ts\.net\)/);
+assert.match(ready.stdout, /Suspend and hibernate are already disabled/);
+assert.match(ready.stdout, /webtmux is already open on the network \(0\.0\.0\.0\)/);
+assert.match(ready.stdout, /open http:\/\/100\.9\.9\.9:8787/);
+assert.doesNotMatch(ready.stdout, /\[y\/n\]/);
+
+const partialDir = fs.mkdtempSync(require('os').tmpdir() + '/webtmux-ts-');
+setupStubs(partialDir, `#!/bin/sh
+case "$*" in
+  "is-enabled tailscaled") echo disabled; exit 1 ;;
+  "is-active tailscaled") echo inactive; exit 3 ;;
+  is-enabled\\ *) echo disabled; exit 1 ;;
+  *) echo "unexpected systemctl: $*" >&2; exit 1 ;;
+esac
+`);
+const partial = spawnSync('bash', [setupScript], {
+  encoding: 'utf8',
+  input: 'n\nn\nn\n',
+  env: { ...process.env, PATH: `${partialDir}:${process.env.PATH}`, XDG_CONFIG_HOME: `${partialDir}/config` },
+});
+assert.equal(partial.status, 0, partial.stdout + partial.stderr);
+assert.match(partial.stdout, /Tailscale is already installed/);
+assert.match(partial.stdout, /not enabled[\s\S]*\[y\/n\]/);
+assert.match(partial.stdout, /Left tailscaled disabled/);
+assert.match(partial.stdout, /not on your tailnet yet/);
+assert.match(partial.stdout, /Locking the screen needs nothing extra[\s\S]*\[y\/n\]/);
+assert.match(partial.stdout, /Sleep stays as it is/);
+assert.match(partial.stdout, /Open webtmux on the network[\s\S]*\[y\/n\]/);
+assert.match(partial.stdout, /webtmux stays on this machine only/);
+assert.doesNotMatch(partial.stdout, /Log in now/);
+assert.equal(partial.stderr, '');
+
+const nowhere = fs.mkdtempSync(require('os').tmpdir() + '/webtmux-ts-');
+fs.symlinkSync('/usr/bin/dirname', `${nowhere}/dirname`);
+const absent = spawnSync('/bin/bash', [setupScript], {
+  encoding: 'utf8',
+  input: 'n\n',
+  env: { ...process.env, PATH: nowhere },
+});
+assert.equal(absent.status, 0, absent.stdout + absent.stderr);
+assert.match(absent.stdout, /Installing Tailscale\. Continue\?/);
+assert.match(absent.stdout, /Left Tailscale uninstalled/);
+
+const passwordDir = fs.mkdtempSync(require('os').tmpdir() + '/webtmux-pw-');
+const setPassword = `${__dirname}/../scripts/set-password.sh`;
+const shortPassword = spawnSync(setPassword, [], {
+  encoding: 'utf8',
+  input: 'short\n',
+  env: { ...process.env, WEB_TMUX_CONFIG_DIR: passwordDir },
+});
+assert.notEqual(shortPassword.status, 0);
+assert.match(shortPassword.stderr, /at least 6/);
+const savedPassword = spawnSync(setPassword, [], {
+  encoding: 'utf8',
+  input: 'longenough\n',
+  env: { ...process.env, WEB_TMUX_CONFIG_DIR: passwordDir },
+});
+assert.equal(savedPassword.status, 0, savedPassword.stdout + savedPassword.stderr);
+const authFile = fs.readFileSync(`${passwordDir}/auth.json`, 'utf8');
+assert.ok(!authFile.includes('longenough'));
+assert.equal(fs.statSync(`${passwordDir}/auth.json`).mode & 0o777, 0o600);
+
 function req(method, url, headers, remoteAddress = '127.0.0.1') {
   return { method, url, headers, socket: { remoteAddress } };
 }

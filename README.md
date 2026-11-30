@@ -53,7 +53,7 @@ Other devices on your network can connect after logging in with a password. By d
 1. Set a password (6 characters or more):
 
    ```sh
-   node scripts/set-password.js
+   scripts/set-password.sh
    ```
 
 2. Install, or reinstall, with network access on:

@@ -19,7 +19,7 @@ fi
 
 if [[ -n "${WEB_TMUX_HOST:-}" && "$WEB_TMUX_HOST" != 127.0.0.1 ]] \
   && ! node -e "process.exit(require('./src/lib/auth').hasPassword() ? 0 : 1)"; then
-  echo "webtmux: set a password first: node scripts/set-password.js" >&2
+  echo "webtmux: set a password first: scripts/set-password.sh" >&2
   exit 1
 fi
 

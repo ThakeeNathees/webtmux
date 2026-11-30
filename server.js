@@ -94,7 +94,7 @@ function main() {
   // 0.0.0.0 lets other devices on the network connect, after logging in.
   const host = process.env.WEB_TMUX_HOST || LOCAL_HOST;
   if (host !== LOCAL_HOST && !auth.hasPassword()) {
-    console.error(`webtmux: set a password before listening on ${host}: node scripts/set-password.js`);
+    console.error(`webtmux: set a password before listening on ${host}: scripts/set-password.sh`);
     process.exit(1);
   }
   process.env.WEB_TMUX_TOKEN = crypto.randomBytes(32).toString('hex');
