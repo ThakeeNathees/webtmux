@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Folder, MoreHorizontal, Pencil, Plus, Settings, SquareTerminal, Trash2 } from 'lucide-react';
+import { Folder, LayoutDashboard, MoreHorizontal, Pencil, Plus, Settings, SquareTerminal, Trash2 } from 'lucide-react';
 import {
   Sidebar,
   SidebarContent,
@@ -95,7 +95,7 @@ function stackTops(ids, heights) {
 
 export default function AppSidebar({
   groups, sessions, current, editing, onEdit, onSelect, onAdd, onRename, onSetDir, onRemove, onReorder,
-  settingsOpen, onOpenSettings, usage, memoryThreshold,
+  view, onOpenDashboard, onOpenSettings, usage, memoryThreshold,
 }) {
   const { state } = useSidebar();
   const collapsed = state === 'collapsed';
@@ -210,6 +210,16 @@ export default function AppSidebar({
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton isActive={view === 'dashboard'} tooltip="Dashboard" onClick={onOpenDashboard}>
+                <LayoutDashboard />
+                <span>Dashboard</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarGroup>
+        <SidebarGroup>
           <SidebarGroupLabel className="uppercase tracking-wider text-[11px]">Groups</SidebarGroupLabel>
           <SidebarGroupAction title="New group" onClick={onAdd}>
             <Plus />
@@ -246,7 +256,7 @@ export default function AppSidebar({
                       </div>
                     ) : (
                       <SidebarMenuButton
-                        isActive={active && !settingsOpen}
+                        isActive={active && view === 'terminals'}
                         tooltip={g.dir ? `${g.name} · ${g.dir}` : g.name}
                         onClick={() => onSelect(g.id)}
                         className="relative h-auto min-h-8 py-1.5 group-has-data-[sidebar=menu-action]/menu-item:pr-16 data-[active=true]:before:absolute data-[active=true]:before:inset-y-1.5 data-[active=true]:before:left-0 data-[active=true]:before:w-0.5 data-[active=true]:before:rounded-full data-[active=true]:before:bg-primary"
@@ -320,7 +330,7 @@ export default function AppSidebar({
       <SidebarFooter>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton isActive={settingsOpen} tooltip="Settings" onClick={onOpenSettings}>
+            <SidebarMenuButton isActive={view === 'settings'} tooltip="Settings" onClick={onOpenSettings}>
               <Settings />
               <span>Settings</span>
             </SidebarMenuButton>

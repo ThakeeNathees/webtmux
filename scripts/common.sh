@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared by install.sh, uninstall.sh and update.sh.
+# Shared by install.sh, uninstall.sh, update.sh and setup-tailscale.sh.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

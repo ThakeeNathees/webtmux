@@ -4,6 +4,7 @@ const termux = require('./termux');
 const settings = require('./settings');
 const usage = require('./usage');
 const hooks = require('./hooks');
+const { tailscaleStatus } = require('./tailscale');
 
 const SMALL_BODY = 4 * 1024;
 const LAYOUT_BODY = termux.MAX_LAYOUT_BYTES + 1024;
@@ -48,7 +49,7 @@ function readBody(req, limit = SMALL_BODY) {
 const routes = [
   ['GET', /^\/api\/state$/, () => ({
     status: 200,
-    body: { ...termux.snapshot(), settings: settings.getSettings(), usage: usage.usageSnapshot() },
+    body: { ...termux.snapshot(), settings: settings.getSettings(), usage: usage.usageSnapshot(), tailscale: tailscaleStatus() },
   })],
   ['GET', /^\/api\/usage$/, () => ({ status: 200, body: usage.usageSnapshot() })],
   ['GET', /^\/api\/settings$/, () => ({ status: 200, body: { settings: settings.getSettings(), defaults: settings.DEFAULTS } })],

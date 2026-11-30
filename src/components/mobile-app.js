@@ -5,11 +5,12 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
-  ChevronLeft, ChevronRight, Folder, Keyboard, MoreVertical, Pencil, Plus, Settings, SquareTerminal, Trash2, X,
+  ChevronLeft, ChevronRight, Folder, Keyboard, LayoutDashboard, MoreVertical, Pencil, Plus, Settings, SquareTerminal, Trash2, X,
 } from 'lucide-react';
 import TerminalPane from './terminal-pane';
 import SettingsPage from './settings-page';
 import StatusIndicator, { STATE_LABEL, mostUrgent } from './status-indicator';
+import DashboardPage from './dashboard-page';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -297,6 +298,13 @@ export default function MobileApp({
         </footer>
       </>
     );
+  } else if (nav.screen === 'dashboard') {
+    screen = (
+      <>
+        <Header title="Dashboard" onBack={back} />
+        <DashboardPage phone tailscale={state.tailscale} />
+      </>
+    );
   } else if (nav.screen === 'settings') {
     screen = (
       <>
@@ -314,6 +322,10 @@ export default function MobileApp({
           </Button>
         </Header>
         <main className="min-h-0 flex-1 overflow-y-auto p-3">
+          <Button type="button" variant="outline" className="mb-3 h-12 w-full justify-start text-base" onClick={() => go({ screen: 'dashboard' })}>
+            <LayoutDashboard />
+            Dashboard
+          </Button>
           {loaded && !groups.length && <p className="py-10 text-center text-sm text-muted-foreground">No groups yet.</p>}
           <ul className="grid gap-2">
             {groups.map((g) => {

@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Columns2, Loader2, Plus, Rows2, Settings as SettingsIcon, SunMoon, X as XIcon } from 'lucide-react';
+import { Columns2, LayoutDashboard, Loader2, Plus, Rows2, Settings as SettingsIcon, SunMoon, X as XIcon } from 'lucide-react';
 import AppSidebar from './app-sidebar';
 import TerminalArea from './terminal-area';
 import InlineEdit from './inline-edit';
 import SettingsPage from './settings-page';
+import DashboardPage from './dashboard-page';
 import CommandPalette from './command-palette';
 import KeyHints from './key-hints';
 import MobileApp from './mobile-app';
@@ -78,7 +79,7 @@ export default function TerminalApp() {
   const [removing, setRemoving] = useState(null); // { group, sessions | null while checking }
   const [closing, setClosing] = useState(null); // { session, running }
   const [dirFor, setDirFor] = useState(null); // { group, value, error }
-  const [view, setView] = useState('terminals'); // 'terminals' | 'settings'
+  const [view, setView] = useState('terminals'); // 'terminals' | 'dashboard' | 'settings'
   const [defaults, setDefaults] = useState(null);
   const currentRef = useRef(null);
   const loadGen = useRef(0);
@@ -241,6 +242,8 @@ export default function TerminalApp() {
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
 
+  const openDashboard = () => { setEditing(null); setView('dashboard'); };
+
   const openSettings = run(async () => {
     setEditing(null);
     setView('settings');
@@ -290,6 +293,7 @@ export default function TerminalApp() {
     { id: 'split-below', label: 'New terminal below', keywords: ['split', 'horizontal'], icon: <Rows2 />, shortcut: shortcut('splitBelow'), run: () => actionsRef.current.splitBelow(), hidden: !group },
     { id: 'close', label: 'Close window', keywords: ['kill', 'quit'], icon: <XIcon />, shortcut: shortcut('close'), run: () => actionsRef.current.close(), hidden: !group },
     { id: 'theme', label: prefs?.theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme', icon: <SunMoon />, run: () => changeSettings({ theme: prefs?.theme === 'light' ? 'dark' : 'light' }).catch((e) => setNote(e.message)) },
+    { id: 'dashboard', label: 'Dashboard', keywords: ['tailscale', 'network', 'vpn'], icon: <LayoutDashboard />, run: openDashboard },
     { id: 'settings', label: 'Settings', keywords: ['preferences', 'options', 'shortcuts', 'keys'], icon: <SettingsIcon />, run: openSettings },
   ];
 
@@ -532,9 +536,10 @@ export default function TerminalApp() {
         editing={editing}
         onEdit={setEditing}
         onSelect={(id) => { setEditing(null); setView('terminals'); setCurrent(id); }}
-        settingsOpen={view === 'settings'}
+        view={view}
         usage={state.usage}
         memoryThreshold={prefs?.memoryThreshold}
+        onOpenDashboard={openDashboard}
         onOpenSettings={openSettings}
         onAdd={addGroup}
         onRename={renameGroup}
@@ -543,6 +548,17 @@ export default function TerminalApp() {
         onReorder={reorderGroups}
       />
       <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
+        {view === 'dashboard' && (
+          <>
+            <header className="flex h-11 shrink-0 items-center gap-2 border-b px-2">
+              <SidebarTrigger className="text-muted-foreground" />
+              <div className="mx-1 h-4 w-px bg-border" />
+              <h1 className="text-sm font-semibold">Dashboard</h1>
+              {note && <p className="truncate text-xs text-destructive" role="alert">{note}</p>}
+            </header>
+            <DashboardPage tailscale={state.tailscale} />
+          </>
+        )}
         {view === 'settings' && (
           <>
             <header className="flex h-11 shrink-0 items-center gap-2 border-b px-2">
