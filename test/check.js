@@ -23,6 +23,26 @@ const lanUnit = spawnSync('bash', [
   '/home/webtmux', '/usr/bin/node', '9000', '/usr/bin:/bin', '0.0.0.0',
 ], { encoding: 'utf8' });
 assert.match(lanUnit.stdout, /Environment=WEB_TMUX_HOST=0\.0\.0\.0\n/);
+assert.match(lanUnit.stdout, /Environment=WEB_TMUX_ALLOW=\n/);
+const render = (allowed) => spawnSync('bash', [
+  `${__dirname}/../scripts/common.sh`, 'render-unit', '/home/webtmux', '/usr/bin/node', '9000', '/bin', '0.0.0.0', allowed,
+], { encoding: 'utf8' });
+assert.match(render('100.64.0.0/10,192.168.1.0/24').stdout, /WEB_TMUX_ALLOW=100\.64\.0\.0\/10,192\.168\.1\.0\/24\n/);
+assert.notEqual(render('1.2.3.4/8\nExecStartPre=/bin/true').status, 0);
+
+// By default only this machine and the tailnet get a connection.
+const { connectionFilter } = require('../src/lib/network');
+const tailnetOnly = connectionFilter('');
+const peer = (remoteAddress, localAddress) => ({ remoteAddress, localAddress });
+assert.equal(tailnetOnly(peer('127.0.0.1', '127.0.0.1')), true);
+assert.equal(tailnetOnly(peer('100.101.1.2', '100.64.0.2')), true);
+assert.equal(tailnetOnly(peer('192.168.1.50', '192.168.1.10')), false);
+assert.equal(tailnetOnly(peer('192.168.1.50', '100.64.0.2')), false);
+assert.equal(tailnetOnly(peer('100.101.1.2', '192.168.1.10')), false);
+assert.equal(tailnetOnly(peer('100.128.0.1', '100.64.0.2')), false);
+assert.equal(tailnetOnly(peer(undefined, undefined)), false);
+assert.equal(connectionFilter('192.168.1.0/24')(peer('192.168.1.50', '192.168.1.10')), true);
+for (const bad of ['192.168.1.0', 'wifi', '1.2.3.4/33', '1.2.3.4/']) assert.throws(() => connectionFilter(bad), /WEB_TMUX_ALLOW/);
 assert.match(unit.stdout, /ExecStart=\/usr\/bin\/node server\.js\n/);
 assert.match(unit.stdout, /Restart=on-failure\n/);
 const badPort = spawnSync('bash', [
@@ -48,12 +68,29 @@ assert.deepEqual(withPeer.peers, [{ hostname: 'phone', dns: 'phone.tailnet.ts.ne
 assert.deepEqual(tailscaleStatus(() => ({ error: Object.assign(new Error('spawn'), { code: 'ENOENT' }) })), { installed: false });
 assert.deepEqual(tailscaleStatus(() => ({ status: 1, stdout: '' })), { installed: true, state: 'unavailable' });
 
+const { capture, contentType } = require('../src/lib/screenshot');
+const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]);
+assert.ok(capture(() => png).equals(png));
+assert.equal(contentType(png), 'image/png');
+assert.throws(() => capture(() => Buffer.alloc(0)), /screenshot failed/);
+
 // setup-tailscale.sh skips finished steps and asks only for what is missing.
 function setupStubs(dir, systemctl) {
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(`${dir}/sudo`, '#!/bin/sh\necho "sudo should not run: $*" >&2\nexit 99\n');
+  // Listing the rules is the only sudo call the script may make without asking.
+  fs.writeFileSync(`${dir}/sudo`, `#!/bin/sh
+if [ "$*" = "-n -k -l" ]; then
+  echo "    (root) NOPASSWD: /usr/bin/tailscale up, /usr/bin/tailscale down"
+  exit 0
+fi
+echo "sudo should not run: $*" >&2
+exit 99
+`);
   fs.writeFileSync(`${dir}/systemctl`, systemctl);
   fs.writeFileSync(`${dir}/tailscale`, `#!/bin/sh
+if [ "$1" = debug ]; then
+  exit 0
+fi
 if [ "$1" = status ]; then
   printf '%s\\n' '{"BackendState":"Running","Self":{"HostName":"laptop","DNSName":"laptop.tail.ts.net.","TailscaleIPs":["100.9.9.9"],"Online":true}}'
   exit 0
@@ -79,16 +116,50 @@ fs.writeFileSync(`${readyDir}/config/systemd/user/webtmux.service`, 'Environment
 const ready = spawnSync('bash', [setupScript], {
   encoding: 'utf8',
   input: '',
-  env: { ...process.env, PATH: `${readyDir}:${process.env.PATH}`, XDG_CONFIG_HOME: `${readyDir}/config` },
+  env: {
+    ...process.env, PATH: `${readyDir}:${process.env.PATH}`, XDG_CONFIG_HOME: `${readyDir}/config`,
+    WEB_TMUX_LOGIND_DIR: `${readyDir}/logind`,
+  },
 });
 assert.equal(ready.status, 0, ready.stdout + ready.stderr);
 assert.match(ready.stdout, /Tailscale is already installed/);
 assert.match(ready.stdout, /tailscaled is already enabled and running/);
 assert.match(ready.stdout, /Already logged in at 100\.9\.9\.9 \(laptop\.tail\.ts\.net\)/);
+assert.match(ready.stdout, /switch can already turn Tailscale off and on/);
 assert.match(ready.stdout, /Suspend and hibernate are already disabled/);
-assert.match(ready.stdout, /webtmux is already open on the network \(0\.0\.0\.0\)/);
+assert.match(ready.stdout, /webtmux already accepts connections from other devices \(0\.0\.0\.0\)/);
 assert.match(ready.stdout, /open http:\/\/100\.9\.9\.9:8787/);
 assert.doesNotMatch(ready.stdout, /\[y\/n\]/);
+
+// An older lid setting that leaves the screen unlocked is offered a fix.
+fs.mkdirSync(`${readyDir}/logind`);
+const lidFile = `${readyDir}/logind/webtmux-stay-awake.conf`;
+const lidRun = (contents) => {
+  fs.writeFileSync(lidFile, contents);
+  return spawnSync('bash', [setupScript], {
+    encoding: 'utf8',
+    input: 'n\n',
+    env: {
+      ...process.env, PATH: `${readyDir}:${process.env.PATH}`, XDG_CONFIG_HOME: `${readyDir}/config`,
+      WEB_TMUX_LOGIND_DIR: `${readyDir}/logind`,
+    },
+  });
+};
+assert.match(lidRun('[Login]\nHandleLidSwitch=ignore\n').stdout, /does not lock[\s\S]*\[y\/n\]/);
+assert.doesNotMatch(lidRun('[Login]\nHandleLidSwitch=lock\nHandleLidSwitchDocked=ignore\n').stdout, /\[y\/n\]/);
+
+// Logged in with no service installed yet: declining still ends cleanly.
+const fresh = spawnSync('bash', [setupScript], {
+  encoding: 'utf8',
+  input: 'n\n',
+  env: {
+    ...process.env, PATH: `${readyDir}:${process.env.PATH}`, XDG_CONFIG_HOME: `${readyDir}/empty`,
+    WEB_TMUX_LOGIND_DIR: `${readyDir}/none`,
+  },
+});
+assert.equal(fresh.status, 0, fresh.stdout + fresh.stderr);
+assert.match(fresh.stdout, /webtmux stays on this machine only/);
+assert.match(fresh.stdout, /open http:\/\/100\.9\.9\.9:8787/);
 
 const partialDir = fs.mkdtempSync(require('os').tmpdir() + '/webtmux-ts-');
 setupStubs(partialDir, `#!/bin/sh
@@ -102,16 +173,19 @@ esac
 const partial = spawnSync('bash', [setupScript], {
   encoding: 'utf8',
   input: 'n\nn\nn\n',
-  env: { ...process.env, PATH: `${partialDir}:${process.env.PATH}`, XDG_CONFIG_HOME: `${partialDir}/config` },
+  env: {
+    ...process.env, PATH: `${partialDir}:${process.env.PATH}`, XDG_CONFIG_HOME: `${partialDir}/config`,
+    WEB_TMUX_LOGIND_DIR: `${partialDir}/logind`,
+  },
 });
 assert.equal(partial.status, 0, partial.stdout + partial.stderr);
 assert.match(partial.stdout, /Tailscale is already installed/);
 assert.match(partial.stdout, /not enabled[\s\S]*\[y\/n\]/);
 assert.match(partial.stdout, /Left tailscaled disabled/);
 assert.match(partial.stdout, /not on your tailnet yet/);
-assert.match(partial.stdout, /Locking the screen needs nothing extra[\s\S]*\[y\/n\]/);
+assert.match(partial.stdout, /Sleep is what drops the laptop[\s\S]*\[y\/n\]/);
 assert.match(partial.stdout, /Sleep stays as it is/);
-assert.match(partial.stdout, /Open webtmux on the network[\s\S]*\[y\/n\]/);
+assert.match(partial.stdout, /Let your phone reach webtmux[\s\S]*\[y\/n\]/);
 assert.match(partial.stdout, /webtmux stays on this machine only/);
 assert.doesNotMatch(partial.stdout, /Log in now/);
 assert.equal(partial.stderr, '');
@@ -135,15 +209,15 @@ const shortPassword = spawnSync(setPassword, [], {
   env: { ...process.env, WEB_TMUX_CONFIG_DIR: passwordDir },
 });
 assert.notEqual(shortPassword.status, 0);
-assert.match(shortPassword.stderr, /at least 6/);
+assert.match(shortPassword.stderr, /at least 12/);
 const savedPassword = spawnSync(setPassword, [], {
   encoding: 'utf8',
-  input: 'longenough\n',
+  input: 'long-enough-password', // no newline at the end
   env: { ...process.env, WEB_TMUX_CONFIG_DIR: passwordDir },
 });
 assert.equal(savedPassword.status, 0, savedPassword.stdout + savedPassword.stderr);
 const authFile = fs.readFileSync(`${passwordDir}/auth.json`, 'utf8');
-assert.ok(!authFile.includes('longenough'));
+assert.ok(!authFile.includes('long-enough-password'));
 assert.equal(fs.statSync(`${passwordDir}/auth.json`).mode & 0o777, 0o600);
 
 function req(method, url, headers, remoteAddress = '127.0.0.1') {
@@ -154,12 +228,13 @@ function req(method, url, headers, remoteAddress = '127.0.0.1') {
 const phone = '192.168.1.50';
 const lan = `192.168.1.10:${port}`;
 const cookieHeader = `termux=${token}`;
-assert.equal(allow(req('GET', '/', { host: `127.0.0.1:${port}` }, phone), port, token), false);
-assert.equal(allow({ method: 'GET', url: '/', headers: { host: `127.0.0.1:${port}` } }, port, token), false);
-assert.equal(allow(req('GET', '/api/state', { host: lan, cookie: cookieHeader }, phone), port, token), true);
-assert.equal(allow(req('GET', '/ws?id=1', { host: lan, cookie: cookieHeader, origin: `http://${lan}` }, phone), port, token), true);
-assert.equal(allow(req('GET', '/ws?id=1', { host: lan, cookie: cookieHeader }, phone), port, token), false);
-assert.equal(allow(req('POST', '/api/groups', { host: lan, cookie: cookieHeader, origin: 'http://evil.example' }, phone), port, token), false);
+const loggedIn = (value) => value === token;
+assert.equal(allow(req('GET', '/', { host: `127.0.0.1:${port}` }, phone), port, token, loggedIn), false);
+assert.equal(allow({ method: 'GET', url: '/', headers: { host: `127.0.0.1:${port}` } }, port, token, loggedIn), false);
+assert.equal(allow(req('GET', '/api/state', { host: lan, cookie: cookieHeader }, phone), port, token, loggedIn), true);
+assert.equal(allow(req('GET', '/ws?id=1', { host: lan, cookie: cookieHeader, origin: `http://${lan}` }, phone), port, token, loggedIn), true);
+assert.equal(allow(req('GET', '/ws?id=1', { host: lan, cookie: cookieHeader }, phone), port, token, loggedIn), false);
+assert.equal(allow(req('POST', '/api/groups', { host: lan, cookie: cookieHeader, origin: 'http://evil.example' }, phone), port, token, loggedIn), false);
 
 assert.equal(allow(req('GET', '/', { host: `127.0.0.1:${port}` }), port, token), true);
 assert.equal(allow(req('GET', '/', { host: 'evil.com' }), port, token), false);
@@ -983,7 +1058,21 @@ async function lanCheck() {
   assert.equal(fs.statSync(auth.authPath()).mode & 0o777, 0o600);
   assert.ok(!fs.readFileSync(auth.authPath(), 'utf8').includes(password));
   wipe(serverPort);
-  const child = boot(serverPort, { WEB_TMUX_HOST: '0.0.0.0' });
+  // A stand-in tailscale: the real one must never be disconnected by a test.
+  const stubDir = fs.mkdtempSync(path.join(os.tmpdir(), 'web-tmux-switch-'));
+  const calls = path.join(stubDir, 'calls');
+  const failing = path.join(stubDir, 'fail');
+  fs.writeFileSync(path.join(stubDir, 'tailscale'), `#!/bin/sh
+[ "$1" = status ] && exit 1
+echo "$1" >> "${calls}"
+if [ -f "${failing}" ]; then echo "Access denied: $1" >&2; exit 1; fi
+`, { mode: 0o755 });
+  // A stand-in sudo too, so a refused command can never reach the real one.
+  fs.writeFileSync(path.join(stubDir, 'sudo'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const env = {
+    WEB_TMUX_HOST: '0.0.0.0', WEB_TMUX_ALLOW: `${address}/32`, PATH: `${stubDir}:${process.env.PATH}`,
+  };
+  let child = boot(serverPort, env);
   try {
     await waitReady(child);
     const base = `http://${address}:${serverPort}`;
@@ -1033,12 +1122,92 @@ async function lanCheck() {
     // This machine still needs no password.
     assert.ok((await client(serverPort)).cookie);
 
+    // The dashboard switch. Another device may turn access off, never on.
+    const flip = (on, who) => fetch(`${base}/api/remote`, {
+      method: 'POST', headers: { cookie: who, origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ on }),
+    });
+    const reachable = () => fetch(`${base}/login`, { signal: AbortSignal.timeout(2000) }).then(() => true, () => false);
+    assert.equal((await flip(true, cookie)).status, 403);
+    assert.equal((await flip('off', cookie)).status, 400);
+
+    const watching = new WebSocket(url, { headers: { cookie, origin: base } });
+    await new Promise((resolve, reject) => { watching.on('open', resolve); watching.on('error', reject); });
+    const dropped = new Promise((resolve) => watching.on('close', resolve));
+    assert.equal((await flip(false, cookie)).status, 202);
+    await dropped;
+    await wait(200);
+    assert.equal(await reachable(), false, 'nothing listens on the network after turning off');
+    assert.equal(fs.readFileSync(calls, 'utf8'), 'down\n');
+    let here = await client(serverPort);
+    assert.deepEqual((await here.call('GET', '/api/state')).body.remote, { allowed: false, exposed: false, beyondTailnet: false });
+
+    // It stays off across a restart.
+    await stop(child);
+    child = boot(serverPort, env);
+    await waitReady(child);
+    assert.match(child.readLog(), /http:\/\/127\.0\.0\.1:8795/);
+    assert.equal(await reachable(), false);
+    here = await client(serverPort);
+
+    // A failed connect leaves access closed.
+    fs.writeFileSync(failing, '');
+    const denied = await here.call('POST', '/api/remote', { on: true });
+    assert.match(denied.body.error, /needs permission/);
+    assert.equal(denied.body.allowed, false);
+    assert.equal(await reachable(), false);
+
+    fs.rmSync(failing);
+    assert.deepEqual((await here.call('POST', '/api/remote', { on: true })).body, { allowed: true, exposed: true, beyondTailnet: true });
+    assert.equal(await reachable(), true);
+    assert.equal((await get('/api/state', { cookie })).status, 401, 'devices logged in before must log in again');
+    const again = (await login(password, { origin: base })).headers.get('set-cookie').split(';')[0];
+    assert.equal((await get('/api/state', { cookie: again })).status, 200);
+
+    // From this machine: access closes even when Tailscale refuses to disconnect, and the open page recovers.
+    here = await client(serverPort);
+    fs.writeFileSync(failing, '');
+    const half = await here.call('POST', '/api/remote', { on: false });
+    assert.equal(half.body.allowed, false);
+    assert.match(half.body.error, /needs permission/);
+    assert.equal(await reachable(), false);
+    assert.equal((await here.call('GET', '/api/state')).status, 200, 'this machine stays logged in');
+    fs.rmSync(failing);
+    here = await client(serverPort);
+    assert.equal((await here.call('POST', '/api/remote', { on: true })).body.exposed, true);
+
+    // Changing the password ends other devices' logins, open terminals included.
+    const old = (await login(password, { origin: base })).headers.get('set-cookie').split(';')[0];
+    const open = new WebSocket(url, { headers: { cookie: old, origin: base } });
+    await new Promise((resolve, reject) => { open.on('open', resolve); open.on('error', reject); });
+    const ended = new Promise((resolve) => open.on('close', resolve));
+    const changed = require('crypto').randomBytes(12).toString('hex');
+    await auth.setPassword(changed);
+    await ended;
+    assert.equal((await get('/api/state', { cookie: old })).status, 401);
+    // This machine's own token is no use to another device.
+    assert.equal((await get('/api/state', { cookie: (await client(serverPort)).cookie })).status, 401);
+
+    // A login expires.
+    const hash = await auth.checkPassword(changed);
+    const id = auth.createSession(hash, 1000);
+    assert.equal(auth.validSession(id, 1000 + auth.SESSION_MS - 1), true);
+    assert.equal(auth.validSession(id, 1000 + auth.SESSION_MS), false);
+
     for (let i = 0; i < auth.MAX_TRIES; i += 1) await login('guess');
-    assert.equal((await login(password)).status, 429);
+    assert.equal((await login(changed)).status, 429);
+
+    // Without WEB_TMUX_ALLOW, an address outside the tailnet gets no connection at all.
+    await stop(child);
+    child = boot(serverPort, { ...env, WEB_TMUX_ALLOW: '' });
+    await waitReady(child);
+    if (!address.startsWith('100.')) assert.equal(await reachable(), false);
+    assert.ok((await client(serverPort)).cookie);
   } finally {
     await stop(child);
     wipe(serverPort);
     fs.rmSync(auth.authPath(), { force: true });
+    fs.rmSync(path.join(process.env.WEB_TMUX_CONFIG_DIR, 'remote.json'), { force: true });
+    fs.rmSync(stubDir, { recursive: true, force: true });
   }
 }
 

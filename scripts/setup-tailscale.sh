@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Install Tailscale, start it on boot, and ask before the settings that keep this laptop reachable.
+# Usage: scripts/setup-tailscale.sh          set up
+#        scripts/setup-tailscale.sh --undo   take back the system settings
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
 cd "$ROOT"
@@ -25,6 +27,12 @@ ask() {
     esac
     say "Answer y or n."
   done
+}
+
+# A value from the installed service, or nothing when there is no service yet.
+unit_value() {
+  [[ -f "$UNIT_FILE" ]] || return 0
+  sed -n "s/^Environment=$1=//p" "$UNIT_FILE" | head -n 1
 }
 
 svc() { systemctl "$1" "$2" 2>/dev/null || true; }
@@ -56,6 +64,62 @@ tailscale_line() {
     });
   ' <<<"$json"
 }
+
+# The overrides exist so tests can point these at temporary folders.
+LOGIND_FILE="${WEB_TMUX_LOGIND_DIR:-/etc/systemd/logind.conf.d}/webtmux-stay-awake.conf"
+SUDOERS_FILE=/etc/sudoers.d/webtmux-tailscale
+SUDO_COMMANDS="/usr/bin/tailscale up, /usr/bin/tailscale down"
+SLEEP_TARGETS=(sleep.target suspend.target hibernate.target hybrid-sleep.target)
+user="$(id -un 2>/dev/null || true)"
+
+has_sudo_rule() {
+  # sudo wraps long lines to the terminal's width, so join them first.
+  sudo -n -k -l 2>/dev/null | tr -s '[:space:]' ' ' | grep -qF "NOPASSWD: $SUDO_COMMANDS"
+}
+
+is_operator() {
+  tailscale debug prefs 2>/dev/null | grep -qE "\"OperatorUser\": *\"${user}\""
+}
+
+# Closing the lid locks the screen, since the laptop no longer sleeps.
+write_lid_settings() {
+  sudo mkdir -p "$(dirname "$LOGIND_FILE")"
+  sudo tee "$LOGIND_FILE" >/dev/null <<'EOF'
+[Login]
+HandleLidSwitch=lock
+HandleLidSwitchExternalPower=lock
+HandleLidSwitchDocked=ignore
+EOF
+}
+
+reload_logind() {
+  sudo systemctl reload systemd-logind || say "Restart the computer to apply the lid setting."
+}
+
+undo() {
+  if [[ -f "$LOGIND_FILE" ]] && ask "Let this laptop sleep and hibernate again?"; then
+    sudo rm -f "$LOGIND_FILE"
+    sudo systemctl unmask "${SLEEP_TARGETS[@]}"
+    reload_logind
+    ok "Sleep is back to how the system had it."
+  fi
+  if has_sudo_rule && ask "Remove the sudo rule the dashboard switch uses?"; then
+    sudo rm -f "$SUDOERS_FILE"
+  fi
+  if is_operator && ask "Stop ${user} from changing Tailscale settings without sudo?"; then
+    sudo tailscale set --operator=
+  fi
+  if [[ "$(svc is-enabled tailscaled)" == enabled ]] && ask "Disconnect and disable Tailscale on this machine?"; then
+    sudo systemctl disable --now tailscaled
+  fi
+  say "Done. scripts/uninstall.sh removes the webtmux service."
+}
+
+case "${1:-}" in
+  "") ;;
+  --undo) undo; exit 0 ;;
+  *) say "Usage: scripts/setup-tailscale.sh [--undo]"; exit 1 ;;
+esac
 
 say "Tailscale setup. Each step that is already done is skipped."
 
@@ -113,39 +177,76 @@ else
   say "This machine is not on your tailnet yet. Start tailscaled and run this script again to log in."
 fi
 
+# Without a rule, only root may connect or disconnect, and the dashboard switch cannot do it.
+if [[ "$running" == 1 ]]; then
+  switch=0
+  if has_sudo_rule; then
+    ok "The dashboard switch can already turn Tailscale off and on."
+    switch=1
+  elif [[ ! -x /usr/bin/tailscale ]]; then
+    say "Tailscale is not at /usr/bin/tailscale, so no sudo rule was added."
+  elif ask "Let the dashboard switch turn Tailscale off and on? This adds a sudo rule so ${user} can run only 'tailscale up' and 'tailscale down' without a password."; then
+    rule="$(mktemp)"
+    printf '%s ALL=(root) NOPASSWD: %s\n' "$user" "$SUDO_COMMANDS" > "$rule"
+    sudo visudo -cf "$rule" >/dev/null
+    sudo install -m 0440 -o root -g root "$rule" "$SUDOERS_FILE"
+    rm -f "$rule"
+    ok "The dashboard switch can turn Tailscale off and on."
+    switch=1
+  else
+    say "The dashboard switch can block webtmux, but may not be able to disconnect Tailscale."
+  fi
+  if [[ "$switch" == 1 ]] && is_operator \
+    && ask "${user} can also change every Tailscale setting without sudo. The switch no longer needs that. Remove it?"; then
+    sudo tailscale set --operator=
+    ok "Changing other Tailscale settings needs sudo again."
+  fi
+fi
+
+if [[ -f "$LOGIND_FILE" ]] && grep -q '^HandleLidSwitch.*=ignore' <(grep -v Docked "$LOGIND_FILE"); then
+  if ask "Closing the lid does not lock this laptop. Change that, so it locks and stays awake?"; then
+    write_lid_settings
+    reload_logind
+    ok "Closing the lid now locks the screen."
+  else
+    say "Closing the lid still leaves the screen unlocked."
+  fi
+fi
+
 if masked; then
   ok "Suspend and hibernate are already disabled, so a locked screen stays reachable."
-elif ask "Locking the screen needs nothing extra: Tailscale keeps running. Sleep is what drops the laptop off the network. Disable suspend and hibernate so it stays reachable while locked or with the lid closed? It will not sleep, and the battery drains if it is unplugged."; then
-  sudo mkdir -p /etc/systemd/logind.conf.d
-  sudo tee /etc/systemd/logind.conf.d/webtmux-stay-awake.conf >/dev/null <<'EOF'
-[Login]
-HandleLidSwitch=ignore
-HandleLidSwitchExternalPower=ignore
-HandleLidSwitchDocked=ignore
-IdleAction=ignore
-EOF
-  sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
-  ok "Suspend and hibernate are disabled. The laptop stays on while locked or with the lid closed."
+elif ask "Sleep is what drops the laptop off the network. Disable suspend and hibernate, and lock the screen when the lid closes? It will not sleep, and the battery drains if it is unplugged."; then
+  write_lid_settings
+  sudo systemctl mask "${SLEEP_TARGETS[@]}"
+  reload_logind
+  ok "Suspend and hibernate are disabled. Closing the lid locks the screen and the laptop stays on."
 else
   say "Sleep stays as it is. Locking the screen still leaves Tailscale running, but the laptop drops off if it suspends."
 fi
 
-host=""
-if [[ -f "$UNIT_FILE" ]]; then
-  host="$(sed -n 's/^Environment=WEB_TMUX_HOST=//p' "$UNIT_FILE" | head -n 1)"
-fi
+host="$(unit_value WEB_TMUX_HOST)"
 if [[ -n "$host" && "$host" != 127.0.0.1 ]]; then
-  ok "webtmux is already open on the network (${host})."
-elif ask "Open webtmux on the network so your phone can reach it through Tailscale? This reinstalls the service and asks for a password if you do not have one."; then
+  ok "webtmux already accepts connections from other devices (${host})."
+  allow="$(unit_value WEB_TMUX_ALLOW)"
+  if [[ -n "$allow" ]]; then
+    say "It is open to these networks: ${allow}. To limit it to Tailscale, run: WEB_TMUX_HOST=${host} scripts/install.sh"
+  fi
+  if ! node -e "process.exit(require('./src/lib/remote').info().allowed ? 0 : 1)"; then
+    say "The dashboard switch is off, so other devices are blocked until you turn it on there."
+  fi
+elif ask "Let your phone reach webtmux through Tailscale? Only devices on your tailnet can connect. This reinstalls the service and asks for a password if you do not have one."; then
   if ! node -e "process.exit(require('./src/lib/auth').hasPassword() ? 0 : 1)"; then
     "$ROOT/scripts/set-password.sh"
   fi
-  WEB_TMUX_HOST=0.0.0.0 "$ROOT/scripts/install.sh"
+  port="$(unit_value PORT)"
+  PORT="${port:-${PORT:-8787}}" WEB_TMUX_HOST=0.0.0.0 WEB_TMUX_ALLOW= "$ROOT/scripts/install.sh"
 else
-  say "webtmux stays on this machine only. Your phone cannot open it until it listens on the network."
+  say "webtmux stays on this machine only. Your phone cannot open it until you allow that."
 fi
 
-if [[ -n "${ip:-}" ]]; then
-  port="$(sed -n 's/^Environment=PORT=//p' "$UNIT_FILE" 2>/dev/null | head -n 1)"
+if [[ -n "${ip:-}" ]] && ! node -e "process.exit(require('./src/lib/remote').info().allowed ? 0 : 1)"; then
+  say "The dashboard switch is off. Turn it on there before connecting your phone."
+elif [[ -n "${ip:-}" ]]; then
+  port="$(unit_value PORT)"
   say "On your phone, connect Tailscale with the same account and open http://${ip}:${port:-8787}"
 fi

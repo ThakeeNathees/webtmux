@@ -3,6 +3,7 @@
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
 need systemctl
+echo "webtmux: Tailscale and sleep settings are not touched here. To undo them: scripts/setup-tailscale.sh --undo"
 
 if [[ ! -f "$UNIT_FILE" ]]; then
   echo "webtmux: service is not installed"

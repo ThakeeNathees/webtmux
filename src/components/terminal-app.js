@@ -244,6 +244,13 @@ export default function TerminalApp() {
 
   const openDashboard = () => { setEditing(null); setView('dashboard'); };
 
+  // The dashboard shows the result or the error itself.
+  const changeRemote = async (on) => {
+    const res = await api('/api/remote', send('POST', { on }));
+    if (!res?.pending) await load();
+    return res;
+  };
+
   const openSettings = run(async () => {
     setEditing(null);
     setView('settings');
@@ -503,6 +510,7 @@ export default function TerminalApp() {
     return (
       <>
         <MobileApp
+          onRemote={changeRemote}
           state={state}
           note={note}
           options={terminalOptions}
@@ -556,7 +564,7 @@ export default function TerminalApp() {
               <h1 className="text-sm font-semibold">Dashboard</h1>
               {note && <p className="truncate text-xs text-destructive" role="alert">{note}</p>}
             </header>
-            <DashboardPage tailscale={state.tailscale} />
+            <DashboardPage tailscale={state.tailscale} remote={state.remote} onRemote={changeRemote} />
           </>
         )}
         {view === 'settings' && (

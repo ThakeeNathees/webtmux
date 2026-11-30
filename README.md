@@ -48,9 +48,9 @@ For development, `pnpm dev` runs the same server with hot reload. `pnpm test` ru
 
 ## Use it from your phone
 
-Other devices on your network can connect after logging in with a password. By default none can.
+Devices on your [Tailscale](https://tailscale.com) network can connect after logging in with a password. By default no other device can. `scripts/setup-tailscale.sh` does the steps below for you.
 
-1. Set a password (6 characters or more):
+1. Set a password (12 characters or more):
 
    ```sh
    scripts/set-password.sh
@@ -62,9 +62,31 @@ Other devices on your network can connect after logging in with a password. By d
    WEB_TMUX_HOST=0.0.0.0 scripts/install.sh
    ```
 
-3. Find this machine's IP address (on Linux, `ip -4 addr`), open `http://<that address>:8787` on the phone, and log in. Both devices must be on the same network, and a firewall must allow the port.
+3. Connect the phone to the same tailnet, open `http://<this machine's Tailscale address>:8787` (the Dashboard shows it), and log in.
 
 `scripts/update.sh` keeps this setting. Running `scripts/install.sh` without `WEB_TMUX_HOST` turns it off. To run in the foreground instead: `pnpm build`, then `WEB_TMUX_HOST=0.0.0.0 pnpm start`. Read [Security](#security) before turning this on.
+
+Connections from anywhere else, including your Wi-Fi, are closed before they reach the login page. To also allow a local network you trust, name its range:
+
+```sh
+WEB_TMUX_HOST=0.0.0.0 WEB_TMUX_ALLOW=100.64.0.0/10,192.168.1.0/24 scripts/install.sh
+```
+
+The list replaces the default, so keep `100.64.0.0/10` (Tailscale) in it. Both the phone's address and this machine's must be inside the ranges.
+
+### Keeping the laptop reachable
+
+The setup script can disable sleep and make closing the lid lock the screen. `scripts/setup-tailscale.sh --undo` takes back its system settings.
+
+### Turning it off
+
+The switch on the Dashboard, under Tailscale, asks first and then:
+
+- makes webtmux listen on this machine only, so no other device can open it, over Tailscale or Wi-Fi
+- logs out every device that was logged in
+- disconnects Tailscale for the whole machine
+
+It stays off after restarts and updates, until you switch it on again from this machine. Disconnecting Tailscale needs a one-time permission, which `scripts/setup-tailscale.sh` asks for: a sudo rule that allows only `tailscale up` and `tailscale down`.
 
 ### On the phone
 
@@ -143,11 +165,11 @@ The `XDG_STATE_HOME`, `XDG_CONFIG_HOME` and `XDG_DATA_HOME` variables are respec
 ## Security
 
 - Every terminal is a shell as your user. By default the server listens on 127.0.0.1 only.
-- With `WEB_TMUX_HOST=0.0.0.0`, other devices need the password; this machine, over 127.0.0.1, doesn't. The server won't start this way without one. It is stored as a salted hash in `~/.config/web-tmux/auth.json`, and failed logins are limited to 10 a minute per address.
-- Network access is plain HTTP, so the password and everything you type can be read by someone who can capture your network's traffic. Use it only on a network you trust, and never forward the port to the internet.
-- API and terminal requests need a random per-start cookie, and requests from other origins are refused.
-- A reverse proxy on the same machine counts as local and skips the password.
-- Changing the password doesn't log devices out until the server restarts.
+- With `WEB_TMUX_HOST=0.0.0.0`, devices on your tailnet (and any range in `WEB_TMUX_ALLOW`) need the password; this machine, over 127.0.0.1, doesn't. The server won't start this way without one. It is stored as a salted hash in `~/.config/web-tmux/auth.json`, and failed logins are limited to 10 a minute per address.
+- Access is plain HTTP. Tailscale encrypts it on the way. On a network added through `WEB_TMUX_ALLOW`, anyone who can capture traffic can read the password and everything you type. Never forward the port to the internet.
+- Anything that forwards other devices' connections to 127.0.0.1 counts as this machine and skips the password: a reverse proxy, `tailscale serve`, or Tailscale in userspace-networking mode. Don't use them with webtmux.
+- API and terminal requests need a random cookie, and requests from other origins are refused. Each device gets its own login, which lasts 7 days at most.
+- Changing the password, restarting the server, or switching the connection off on the Dashboard logs other devices out.
 - Agent hooks run for every Claude Code or Cursor session on the machine, but only act inside webtmux terminals (see above).
 
 ## Known issues

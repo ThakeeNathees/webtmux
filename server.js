@@ -9,8 +9,11 @@ const pty = require('node-pty');
 const termux = require('./src/lib/termux');
 const { handleApi } = require('./src/lib/api');
 const auth = require('./src/lib/auth');
+const remote = require('./src/lib/remote');
+const { connectionFilter } = require('./src/lib/network');
 
 const LOCAL_HOST = '127.0.0.1';
+const REVOKE_MS = 2000; // how soon an open terminal closes after its login stops being valid
 
 module.exports = {
   allow: termux.allow,
@@ -97,6 +100,13 @@ function main() {
     console.error(`webtmux: set a password before listening on ${host}: scripts/set-password.sh`);
     process.exit(1);
   }
+  let permitted;
+  try {
+    permitted = connectionFilter(process.env.WEB_TMUX_ALLOW);
+  } catch (err) {
+    console.error(`webtmux: ${err.message}`);
+    process.exit(1);
+  }
   process.env.WEB_TMUX_TOKEN = crypto.randomBytes(32).toString('hex');
   process.env.NEXT_TELEMETRY_DISABLED = '1';
   termux.boot(port);
@@ -112,7 +122,7 @@ function main() {
     const server = http.createServer(async (req, res) => {
       const local = termux.isLoopback(req);
       const token = process.env.WEB_TMUX_TOKEN;
-      if (!local && await auth.handleRemote(req, res, token, termux.allow(req, port, token))) return;
+      if (!local && await auth.handleRemote(req, res, termux.allow(req, port, token))) return;
       if (await handleApi(req, res)) return;
       if (!termux.allow(req, port, process.env.WEB_TMUX_TOKEN)) {
         res.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
@@ -146,8 +156,18 @@ function main() {
         socket.destroy();
         return;
       }
-      wss.handleUpgrade(req, socket, head, (ws) => bindClient(session, ws));
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        if (!termux.isLoopback(req)) ws.login = termux.cookieToken(req.headers.cookie);
+        bindClient(session, ws);
+      });
     });
+
+    // A password change or an expired login also ends terminals that are already open.
+    setInterval(() => {
+      for (const ws of wss.clients) {
+        if (ws.login !== undefined && !auth.validSession(ws.login)) ws.terminate();
+      }
+    }, REVOKE_MS).unref();
 
     const stop = () => {
       termux.detachAll();
@@ -155,9 +175,42 @@ function main() {
     };
     process.on('SIGTERM', stop);
     process.on('SIGINT', stop);
-    server.listen(port, host, () => {
-      console.log(`webtmux http://${host}:${port}`);
+
+    const sockets = new Set();
+    server.on('connection', (socket) => {
+      if (!permitted(socket)) {
+        socket.destroy();
+        return;
+      }
+      sockets.add(socket);
+      socket.on('close', () => sockets.delete(socket));
     });
+    // Next logs uncaught errors and carries on, which would leave a server that listens nowhere.
+    // Exiting lets systemd start it again.
+    server.on('error', (err) => {
+      console.error(`webtmux: ${err.message}`);
+      process.exit(1);
+    });
+    let address = remote.listenAddress(host);
+    const listen = () => server.listen(port, address, () => {
+      console.log(`webtmux http://${address}:${port}`);
+    });
+    remote.configure({
+      host,
+      apply(next, { logout = false } = {}) {
+        if (logout) auth.revokeSessions(); // other devices have to log in again
+        const moved = next !== address;
+        address = next;
+        if (moved) server.close(); // stops listening at once; open connections are handled below
+        if (logout) {
+          for (const socket of sockets) {
+            if (!termux.isLoopback({ socket })) socket.destroy();
+          }
+        }
+        if (moved) listen();
+      },
+    });
+    listen();
   });
 }
 
