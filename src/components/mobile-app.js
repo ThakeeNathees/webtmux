@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
-  ChevronLeft, ChevronRight, Folder, Keyboard, LayoutDashboard, MoreVertical, Pencil, Plus, Settings, SquareTerminal, Trash2, X,
+  ChevronLeft, ChevronRight, Keyboard, LayoutDashboard, MoreVertical, Pencil, Plus, Settings, SquareTerminal, Trash2, X,
 } from 'lucide-react';
 import TerminalPane from './terminal-pane';
 import SettingsPage from './settings-page';
@@ -218,7 +218,7 @@ function TerminalScreen({ session, options, onBack, onRename, onClose, onExit })
 
 export default function MobileApp({
   state, note, options, defaults, onLoadDefaults, onChangeSettings, onViewing,
-  onRemote, onAwake, onAddGroup, onAddTerminal, onRenameGroup, onRenameSession, onSetDir, onRemoveGroup, onCloseSession, onExit,
+  onRemote, onAwake, onAddGroup, onAddTerminal, onRenameGroup, onRenameSession, onRemoveGroup, onCloseSession, onExit,
 }) {
   const { nav, go, back } = useHistoryNav();
   const area = useVisibleArea();
@@ -271,7 +271,7 @@ export default function MobileApp({
     const list = sessions.filter((s) => s.groupId === group.id);
     screen = (
       <>
-        <Header title={group.name} subtitle={group.dir} onBack={back} />
+        <Header title={group.name} onBack={back} />
         <main className="min-h-0 flex-1 overflow-y-auto p-3">
           {!list.length && <p className="py-10 text-center text-sm text-muted-foreground">No terminals in this group.</p>}
           <ul className="grid gap-2">
@@ -341,7 +341,6 @@ export default function MobileApp({
                   menu={(
                     <>
                       <DropdownMenuItem className={MENU_ITEM} onSelect={() => rename('group', g)}><Pencil />Rename</DropdownMenuItem>
-                      <DropdownMenuItem className={MENU_ITEM} onSelect={() => onSetDir(g)}><Folder />Start directory…</DropdownMenuItem>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem className={MENU_ITEM} variant="destructive" onSelect={() => onRemoveGroup(g)}><Trash2 />Delete group</DropdownMenuItem>
                     </>

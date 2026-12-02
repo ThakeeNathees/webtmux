@@ -15,7 +15,11 @@ need() {
 service_path() {
   need node
   need tmux
-  printf '%s:%s:%s' "$(dirname "$(command -v node)")" "$(dirname "$(command -v tmux)")" "$PATH"
+  # Resolve symlinks and drop fnm's per-shell dirs: they live in /run and vanish on reboot.
+  local node_dir rest
+  node_dir="$(dirname "$(readlink -f "$(command -v node)")")"
+  rest="$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '/fnm_multishells/' | paste -sd: -)"
+  printf '%s:%s:%s' "$node_dir" "$(dirname "$(command -v tmux)")" "$rest"
 }
 
 render_unit() {
@@ -36,6 +40,7 @@ Environment=WEB_TMUX_HOST=${host:-127.0.0.1}
 Environment=WEB_TMUX_ALLOW=$allow
 Environment=PATH=$path
 ExecStart=$node server.js
+KillMode=process
 Restart=on-failure
 RestartSec=3
 
@@ -46,7 +51,7 @@ EOF
 
 write_unit() {
   mkdir -p "$UNIT_DIR"
-  render_unit "$ROOT" "$(command -v node)" "$PORT" "$(service_path)" "${WEB_TMUX_HOST:-}" "${WEB_TMUX_ALLOW:-}" > "$UNIT_FILE"
+  render_unit "$ROOT" "$(readlink -f "$(command -v node)")" "$PORT" "$(service_path)" "${WEB_TMUX_HOST:-}" "${WEB_TMUX_ALLOW:-}" > "$UNIT_FILE"
 }
 
 port_in_use() {

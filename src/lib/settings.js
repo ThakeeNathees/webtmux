@@ -10,7 +10,6 @@ const keyDefaults = require('./key-defaults');
 
 const DEFAULTS = Object.freeze({
   theme: 'dark',
-  startDir: null, // null: home directory
   shell: null, // null: $SHELL, else /bin/bash
   fontSize: 13,
   cursorStyle: 'block',
@@ -21,7 +20,7 @@ const DEFAULTS = Object.freeze({
   bindings: Object.freeze({}), // overrides of keyDefaults.DEFAULT_BINDINGS, { action: key }
   focusRepeat: true, // leader l l: focus moves repeat for a moment without the leader
   keyHints: true, // after the leader, a popup lists the keys (off: a small badge and a 1 s timeout)
-  newTerminalPlacement: 'docked', // 'docked', 'floating', or 'tab'; splits stay in the grid
+  newTerminalPlacement: 'tab', // 'docked', 'floating', or 'tab'; splits stay in the grid
   floatingWidth: 640,
   floatingHeight: 400,
 });
@@ -29,16 +28,6 @@ const DEFAULTS = Object.freeze({
 const THEMES = ['dark', 'light'];
 const CURSORS = ['block', 'bar', 'underline'];
 const PLACEMENTS = ['docked', 'floating', 'tab'];
-
-function expandHome(p) {
-  if (p === '~') return os.homedir();
-  if (p.startsWith('~/')) return path.join(os.homedir(), p.slice(2));
-  return p;
-}
-
-function isDir(p) {
-  try { return fs.statSync(p).isDirectory(); } catch (_) { return false; }
-}
 
 function isExecutable(p) {
   try {
@@ -51,17 +40,10 @@ function isExecutable(p) {
 }
 
 const badPath = (v) => typeof v !== 'string' || !v || v.length > 4096 || /[\u0000-\u001f]/.test(v);
-const isAbs = (v) => path.isAbsolute(v) || v === '~' || v.startsWith('~/');
 
 // Each validator returns { value } or { error }.
 const VALIDATE = {
   theme: (v) => (THEMES.includes(v) ? { value: v } : { error: `theme must be one of ${THEMES.join(', ')}` }),
-  startDir: (v) => {
-    if (v === null || v === '') return { value: null };
-    if (badPath(v) || !isAbs(v)) return { error: 'start directory must be an absolute path' };
-    if (!isDir(expandHome(v))) return { error: 'start directory not found' };
-    return { value: v };
-  },
   shell: (v) => {
     if (v === null || v === '') return { value: null };
     if (badPath(v) || !path.isAbsolute(v)) return { error: 'shell must be an absolute path' };
@@ -151,7 +133,7 @@ function updateSettings(patch) {
   return { status: 200, body: { settings: getSettings(), defaults: DEFAULTS } };
 }
 
-module.exports = { DEFAULTS, configPath, loadSettings, getSettings, updateSettings, expandHome, isDir };
+module.exports = { DEFAULTS, configPath, loadSettings, getSettings, updateSettings };
 
 // The theme for the first paint, read straight from the file by the page layout (no side effects).
 function readTheme(file = configPath()) {

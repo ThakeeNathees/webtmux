@@ -106,7 +106,7 @@ On a computer:
 - **Groups:**
   - "+" next to Groups creates one; it starts with a terminal.
   - Click the selected group's name to rename it. Drag groups to reorder them.
-  - The "…" menu sets a start directory or deletes the group. Deleting lists what is still running first.
+  - The "…" menu deletes the group. Deleting lists what is still running first.
 - **Windows:**
   - "+ Terminal" adds one. Double-click a tab to rename it; an unnamed window is titled after its running command.
   - Closing a window asks first only when something is running in it.
@@ -125,7 +125,7 @@ On a computer:
   Pressing the leader twice sends it to the terminal. Change the leader and the keys in Settings → Shortcuts.
 - **Settings** (sidebar, bottom) covers:
   - theme
-  - terminal font size, cursor, scrollback, shell and default start directory
+  - terminal font size, cursor, scrollback, and shell
   - memory alert
   - agent hooks and shortcuts
 

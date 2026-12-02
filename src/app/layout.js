@@ -4,7 +4,11 @@ import './globals.css';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { readTheme } from '@/lib/settings';
 
-export const metadata = { title: 'webtmux' };
+export const metadata = {
+  title: 'webtmux',
+  // Chrome picks the last icon, so the SVG goes last; the .ico is the fallback for browsers without SVG icons.
+  icons: { icon: [{ url: '/favicon.ico', sizes: '48x48' }, { url: '/favicon.svg', type: 'image/svg+xml' }] },
+};
 
 export const viewport = {
   width: 'device-width',

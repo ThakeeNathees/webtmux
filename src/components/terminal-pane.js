@@ -84,6 +84,22 @@ export default function TerminalPane({
       };
       fitRef.current = fitSafe;
 
+      // Ctrl + wheel zooms this terminal only; the saved font size is untouched. Changing it in Settings resets it.
+      const onWheel = (e) => {
+        if (!e.ctrlKey) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const size = Math.max(8, Math.min(40, term.options.fontSize + (e.deltaY < 0 ? 1 : -1)));
+        if (size === term.options.fontSize) return;
+        loadTerminalFont(size).then(() => {
+          if (gone) return;
+          term.options.fontSize = size;
+          fitSafe();
+        });
+      };
+      screen.addEventListener('wheel', onWheel, { capture: true, passive: false });
+      subs.push({ dispose: () => screen.removeEventListener('wheel', onWheel, { capture: true }) });
+
       // WebGL joins box-drawing characters, but Chrome keeps only 16 live contexts and drops the
       // oldest. So WebGL is on only while this window is on screen; otherwise, and on context loss,
       // the DOM renderer draws.

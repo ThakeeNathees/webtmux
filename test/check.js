@@ -491,7 +491,6 @@ async function mainCheck() {
   wipe(serverPort);
   const paths = runtimePaths(serverPort);
   let child = boot(serverPort);
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'web-tmux-dir-'));
   try {
     await waitReady(child);
     assert.match(child.readLog(), /127\.0\.0\.1:8791/);
@@ -553,19 +552,9 @@ async function mainCheck() {
     assert.equal(unnamedWin.title, unnamedWin.command);
     assert.equal((await c.call('PATCH', `/api/sessions/${created.id}`, { name: 'agent' })).body.title, 'agent');
 
-    // Directory: must be absolute and exist; new terminals start there; a missing one falls back.
-    assert.equal((await c.call('PATCH', `/api/groups/${group.id}`, { dir: 'relative/path' })).status, 400);
-    assert.equal((await c.call('PATCH', `/api/groups/${group.id}`, { dir: '/no/such/dir/web-tmux' })).status, 400);
-    assert.equal((await c.call('PATCH', `/api/groups/${group.id}`, { dir: tmpDir })).body.dir, tmpDir);
+    // New terminals start in the home directory.
     const inDir = (await c.call('POST', '/api/sessions', { groupId: group.id })).body;
-    const cwd = tmux(paths.socket, ['display', '-p', '-t', inDir.id, '#{pane_current_path}']).stdout.trim();
-    assert.equal(fs.realpathSync(cwd), fs.realpathSync(tmpDir));
-    const doomed = fs.mkdtempSync(path.join(os.tmpdir(), 'web-tmux-gone-'));
-    const other = (await c.call('POST', '/api/groups', { name: 'moving', dir: doomed, terminal: false })).body;
-    fs.rmdirSync(doomed);
-    const fallback = (await c.call('POST', '/api/sessions', { groupId: other.id })).body;
-    assert.match(fallback.notice, /missing/);
-    const home = tmux(paths.socket, ['display', '-p', '-t', fallback.id, '#{pane_current_path}']).stdout.trim();
+    const home = tmux(paths.socket, ['display', '-p', '-t', inDir.id, '#{pane_current_path}']).stdout.trim();
     assert.equal(fs.realpathSync(home), fs.realpathSync(os.homedir()));
 
     // Running check: an idle shell is not busy; a background job is.
@@ -619,7 +608,6 @@ async function mainCheck() {
     const state = (await c2.call('GET', '/api/state')).body;
     const g2 = state.groups.find((g) => g.id === group.id);
     assert.equal(g2.name, 'task renamed');
-    assert.equal(g2.dir, tmpDir);
     assert.deepEqual(g2.layout, layout);
     assert.deepEqual(state.groups.map((g) => g.id), reversed);
     assert.ok(state.sessions.some((s) => s.id === created.id && s.name === 'agent' && s.groupId === group.id));
@@ -633,7 +621,6 @@ async function mainCheck() {
   } finally {
     await stop(child);
     wipe(serverPort);
-    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 }
 
@@ -644,8 +631,6 @@ async function settingsCheck() {
   const paths = runtimePaths(serverPort);
   const settingsFile = path.join(process.env.WEB_TMUX_CONFIG_DIR, 'settings.json');
   fs.rmSync(settingsFile, { force: true });
-  const startDir = fs.mkdtempSync(path.join(os.tmpdir(), 'web-tmux-start-'));
-  const groupDir = fs.mkdtempSync(path.join(os.tmpdir(), 'web-tmux-gdir-'));
   let child = boot(serverPort);
   try {
     await waitReady(child);
@@ -653,15 +638,15 @@ async function settingsCheck() {
     const first = (await c.call('GET', '/api/settings')).body;
     assert.equal(first.settings.fontSize, 13);
     assert.equal(first.settings.scrollback, 2000);
-    assert.equal(first.settings.startDir, null);
-    assert.equal(first.settings.newTerminalPlacement, 'docked');
+    assert.equal(first.settings.startDir, undefined);
+    assert.equal(first.settings.newTerminalPlacement, 'tab');
     assert.equal(first.settings.floatingWidth, 640);
     assert.equal(first.settings.floatingHeight, 400);
     assert.ok((await c.call('GET', '/api/state')).body.settings, 'state carries settings for the client');
 
     // Validation: bad values and unknown keys are refused, and nothing is half-applied.
     for (const bad of [{ fontSize: 99 }, { fontSize: '14' }, { cursorStyle: 'beam' }, { scrollback: 5 },
-      { startDir: 'relative' }, { startDir: '/no/such/web-tmux' }, { shell: '/no/such/shell' }, { shell: 'bash' },
+      { startDir: '/tmp' }, { shell: '/no/such/shell' }, { shell: 'bash' },
       { theme: 'neon' }, { cursorBlink: 'yes' }, { nope: 1 }, { leader: 'KeyA' }, { bindings: { close: 'h' } },
       { focusRepeat: 1 }, { newTerminalPlacement: 'side' }, { floatingWidth: 10 }, { floatingHeight: 9 }]) {
       const r = await c.call('PATCH', '/api/settings', bad);
@@ -673,7 +658,7 @@ async function settingsCheck() {
 
     const shell = fs.existsSync('/bin/sh') ? '/bin/sh' : '/usr/bin/sh';
     const saved = await c.call('PATCH', '/api/settings', {
-      fontSize: 15, cursorStyle: 'bar', cursorBlink: false, scrollback: 5000, startDir, shell, theme: 'light',
+      fontSize: 15, cursorStyle: 'bar', cursorBlink: false, scrollback: 5000, shell, theme: 'light',
       newTerminalPlacement: 'floating', floatingWidth: 800, floatingHeight: 500,
     });
     assert.equal(saved.status, 200);
@@ -681,24 +666,12 @@ async function settingsCheck() {
     assert.ok(fs.existsSync(settingsFile), 'settings written');
     assert.equal(JSON.parse(fs.readFileSync(settingsFile, 'utf8')).fontSize, 15);
 
-    // New terminals: Settings start directory, scrollback and shell.
+    // New terminals: scrollback and shell.
     const g = (await c.call('POST', '/api/groups', { name: 'settings' })).body;
-    const fmt = '#{pane_current_path}\t#{history_limit}\t#{pane_current_command}';
-    const [cwd, limit, cmd] = tmux(paths.socket, ['display', '-p', '-t', g.session.id, fmt]).stdout.trim().split('\t');
-    assert.equal(fs.realpathSync(cwd), fs.realpathSync(startDir));
+    const fmt = '#{history_limit}\t#{pane_current_command}';
+    const [limit, cmd] = tmux(paths.socket, ['display', '-p', '-t', g.session.id, fmt]).stdout.trim().split('\t');
     assert.equal(limit, '5000');
     assert.equal(cmd, path.basename(shell));
-    // The group's own directory wins over the Settings default.
-    assert.equal((await c.call('PATCH', `/api/groups/${g.id}`, { dir: groupDir })).status, 200);
-    const inGroup = (await c.call('POST', '/api/sessions', { groupId: g.id })).body;
-    const cwd2 = tmux(paths.socket, ['display', '-p', '-t', inGroup.id, '#{pane_current_path}']).stdout.trim();
-    assert.equal(fs.realpathSync(cwd2), fs.realpathSync(groupDir));
-    // A missing group directory falls back to the Settings default and says so.
-    fs.rmdirSync(groupDir);
-    const fellBack = (await c.call('POST', '/api/sessions', { groupId: g.id })).body;
-    assert.match(fellBack.notice, /missing, started in/);
-    const cwd3 = tmux(paths.socket, ['display', '-p', '-t', fellBack.id, '#{pane_current_path}']).stdout.trim();
-    assert.equal(fs.realpathSync(cwd3), fs.realpathSync(startDir));
 
     const keys = (await c.call('PATCH', '/api/settings', { leader: 'Alt+KeyA', bindings: { close: 'x' }, focusRepeat: false, keyHints: false })).body.settings;
     assert.deepEqual([keys.leader, keys.bindings, keys.focusRepeat, keys.keyHints], ['Alt+KeyA', { close: 'x' }, false, false]);
@@ -713,8 +686,8 @@ async function settingsCheck() {
     const c2 = await client(serverPort);
     const after = (await c2.call('GET', '/api/settings')).body.settings;
     assert.deepEqual(
-      { fontSize: after.fontSize, cursorStyle: after.cursorStyle, scrollback: after.scrollback, startDir: after.startDir, shell: after.shell, theme: after.theme, newTerminalPlacement: after.newTerminalPlacement, floatingWidth: after.floatingWidth, floatingHeight: after.floatingHeight },
-      { fontSize: 15, cursorStyle: 'bar', scrollback: 5000, startDir, shell, theme: 'light', newTerminalPlacement: 'floating', floatingWidth: 800, floatingHeight: 500 },
+      { fontSize: after.fontSize, cursorStyle: after.cursorStyle, scrollback: after.scrollback, shell: after.shell, theme: after.theme, newTerminalPlacement: after.newTerminalPlacement, floatingWidth: after.floatingWidth, floatingHeight: after.floatingHeight },
+      { fontSize: 15, cursorStyle: 'bar', scrollback: 5000, shell, theme: 'light', newTerminalPlacement: 'floating', floatingWidth: 800, floatingHeight: 500 },
     );
     await stop(child);
 
@@ -728,8 +701,6 @@ async function settingsCheck() {
   } finally {
     await stop(child);
     wipe(serverPort);
-    fs.rmSync(startDir, { recursive: true, force: true });
-    fs.rmSync(groupDir, { recursive: true, force: true });
     fs.rmSync(settingsFile, { force: true });
   }
 }
@@ -1107,7 +1078,12 @@ if [ -f "${failing}" ]; then echo "Access denied: $1" >&2; exit 1; fi
     assert.equal(front.status, 303);
     assert.equal(front.headers.get('location'), '/login');
     assert.equal(front.headers.get('set-cookie'), null);
-    assert.equal((await get('/login')).status, 200);
+    const loginPage = await get('/login');
+    assert.equal(loginPage.status, 200);
+    assert.match(await loginPage.text(), /favicon\.svg/);
+    const icon = await get('/favicon.svg');
+    assert.equal(icon.status, 200);
+    assert.match(icon.headers.get('content-type'), /svg/);
     const api = await get('/api/state');
     assert.equal(api.status, 401);
     assert.equal(api.headers.get('set-cookie'), null);

@@ -11,14 +11,13 @@ import { Label } from '@/components/ui/label';
 // Shown when there are no groups yet. Hook install joins it in phase 10.
 function FirstRun({ onCreate, leader, onOpenHooks }) {
   const [name, setName] = useState('');
-  const [dir, setDir] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true);
     setError('');
-    try { await onCreate(name.trim(), dir.trim()); } catch (err) { setError(err.message); }
+    try { await onCreate(name.trim()); } catch (err) { setError(err.message); }
     setBusy(false);
   };
   return (
@@ -35,10 +34,6 @@ function FirstRun({ onCreate, leader, onOpenHooks }) {
           <div className="grid gap-1.5">
             <Label htmlFor="first-name" className="text-xs">Name</Label>
             <Input id="first-name" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="api-refactor" maxLength={40} autoComplete="off" />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="first-dir" className="text-xs">Start directory <span className="text-muted-foreground">(optional)</span></Label>
-            <Input id="first-dir" value={dir} onChange={(e) => setDir(e.target.value)} placeholder="~/projects/app" className="font-mono text-xs" autoComplete="off" spellCheck={false} />
           </div>
           {error && <p className="text-xs text-destructive" role="alert">{error}</p>}
           <Button type="submit" disabled={busy} className="mt-1 gap-1">

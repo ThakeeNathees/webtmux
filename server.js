@@ -120,6 +120,12 @@ function main() {
     const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
     // /api and /ws stay here. Next route handlers are bundled apart from this process, so they would not see these tmux sessions.
     const server = http.createServer(async (req, res) => {
+      const pathname = (req.url || '/').split('?')[0];
+      // The login page has no cookie yet, and the tab still needs its icon.
+      if (req.method === 'GET' && (pathname === '/favicon.ico' || pathname === '/favicon.svg')) {
+        handle(req, res, parse(req.url, true));
+        return;
+      }
       const local = termux.isLoopback(req);
       const token = process.env.WEB_TMUX_TOKEN;
       if (!local && await auth.handleRemote(req, res, termux.allow(req, port, token))) return;
@@ -129,7 +135,6 @@ function main() {
         res.end(JSON.stringify({ error: 'forbidden' }));
         return;
       }
-      const pathname = (req.url || '/').split('?')[0];
       if (local && req.method === 'GET' && pathname === '/') {
         res.setHeader('Set-Cookie', `termux=${process.env.WEB_TMUX_TOKEN}; HttpOnly; SameSite=Strict; Path=/`);
       }

@@ -14,7 +14,6 @@ const MAX_BUFFER = 256 * 1024;
 const MAX_SESSIONS = 24;
 const MAX_GROUPS = 40;
 const MAX_LAYOUT_BYTES = 64 * 1024;
-const MAX_DIR = 4096;
 
 // Agent states the hook script may set; anything else reads as idle.
 const STATES = new Set(['idle', 'working', 'needs', 'done', 'error']);
@@ -185,7 +184,7 @@ function serverAlive(socketPath) {
 function save() {
   const data = JSON.stringify({
     version: 2,
-    groups: [...rt.groups.values()].map(({ id, name, dir, layout }) => ({ id, name, dir, layout })),
+    groups: [...rt.groups.values()].map(({ id, name, layout }) => ({ id, name, layout })),
     sessions: [...rt.sessions.values()].map(({ id, groupId, name }) => ({ id, groupId, name })),
   });
   fs.mkdirSync(path.dirname(rt.statePath), { recursive: true, mode: 0o700 });
@@ -216,11 +215,6 @@ function readState() {
   }
 }
 
-function cleanDir(value) {
-  if (typeof value !== 'string' || !value || value.length > MAX_DIR) return null;
-  return value;
-}
-
 function cleanLayout(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   try {
@@ -243,7 +237,7 @@ function load() {
   for (const g of Array.isArray(data.groups) ? data.groups : []) {
     if (!g || !validId(g.id)) continue;
     rt.groups.set(g.id, {
-      id: g.id, name: label(g.name, 'group'), dir: cleanDir(g.dir), layout: cleanLayout(g.layout),
+      id: g.id, name: label(g.name, 'group'), layout: cleanLayout(g.layout),
     });
   }
   const v1 = !data.version;
@@ -265,7 +259,7 @@ function load() {
     }
   } else if (untracked.length) {
     // Unreadable state: keep the sessions and give them a group, so nothing is lost.
-    const group = { id: crypto.randomBytes(8).toString('hex'), name: 'Recovered', dir: null, layout: null };
+    const group = { id: crypto.randomBytes(8).toString('hex'), name: 'Recovered', layout: null };
     rt.groups.set(group.id, group);
     for (const id of untracked) {
       if (validId(id)) rt.sessions.set(id, newSession(id, group.id, null, live.get(id)));
@@ -315,34 +309,10 @@ function killSession(session) {
   save();
 }
 
-function expandDir(dir) {
-  if (dir === '~') return os.homedir();
-  if (dir.startsWith('~/')) return path.join(os.homedir(), dir.slice(2));
-  return dir;
-}
-
-function isDir(dir) {
-  try { return fs.statSync(dir).isDirectory(); } catch (_) { return false; }
-}
-
-// Start directory order: the group's directory, then the Settings default, then home.
-// A missing directory falls through to the next one, and the notice says so.
-function startDir(group) {
-  const missing = [];
-  for (const candidate of [group && group.dir, settings.getSettings().startDir]) {
-    if (!candidate) continue;
-    const dir = expandDir(candidate);
-    if (isDir(dir)) return { dir, notice: missing.length ? `${missing.join(', ')} missing, started in ${candidate}` : '' };
-    missing.push(candidate);
-  }
-  return { dir: os.homedir(), notice: missing.length ? `${missing.join(', ')} missing, started in ~` : '' };
-}
-
 function spawnSession(groupId, name) {
   const id = crypto.randomBytes(8).toString('hex');
   const opts = settings.getSettings();
   const shell = opts.shell || process.env.SHELL || '/bin/bash';
-  const { dir, notice } = startDir(rt.groups.get(groupId));
   // tmux reads history-limit when a pane is created, so it is set globally in the same call that
   // creates the session (start-server keeps the server up for the whole command sequence).
   runTmux([
@@ -350,7 +320,7 @@ function spawnSession(groupId, name) {
     // A tmux server started before this still has PORT in its global environment.
     'set-environment', '-gu', 'PORT', ';',
     'set-option', '-g', 'history-limit', String(opts.scrollback), ';',
-    'new-session', '-d', '-s', id, '-c', dir, shell,
+    'new-session', '-d', '-s', id, '-c', os.homedir(), shell,
   ]);
   hideStatus(id);
   // Without this, xterm.js turns the wheel into Up/Down keys and the shell walks its history.
@@ -362,7 +332,7 @@ function spawnSession(groupId, name) {
   const session = newSession(id, groupId, name, pane);
   rt.sessions.set(id, session);
   save();
-  return { session, notice };
+  return session;
 }
 
 // The window title bar replaces tmux's status line, so it is turned off per session.
@@ -424,7 +394,7 @@ function lastHookEvents() {
 }
 
 function groupView(g) {
-  return { id: g.id, name: g.name, dir: g.dir, layout: g.layout };
+  return { id: g.id, name: g.name, layout: g.layout };
 }
 
 function snapshot() {
@@ -442,26 +412,11 @@ function freeName(base) {
   return `${base} ${i}`;
 }
 
-// Checks a directory given by the client: absolute or ~-relative, and it must exist now.
-function checkDir(value) {
-  if (value === null || value === '') return { dir: null };
-  if (typeof value !== 'string' || value.length > MAX_DIR || /[\u0000-\u001f]/.test(value)) return { error: 'bad directory' };
-  if (!path.isAbsolute(value) && value !== '~' && !value.startsWith('~/')) return { error: 'directory must be absolute' };
-  if (!isDir(expandDir(value))) return { error: 'directory not found' };
-  return { dir: value };
-}
-
 // A new group starts with one terminal unless the caller says otherwise.
 function createGroup(name, opts = {}) {
   if (rt.groups.size >= MAX_GROUPS) return { status: 400, body: { error: 'too many groups' } };
-  let dir = null;
-  if (opts.dir !== undefined) {
-    const checked = checkDir(opts.dir);
-    if (checked.error) return { status: 400, body: { error: checked.error } };
-    dir = checked.dir;
-  }
   const group = {
-    id: crypto.randomBytes(8).toString('hex'), name: label(name, '') || freeName('group'), dir, layout: null,
+    id: crypto.randomBytes(8).toString('hex'), name: label(name, '') || freeName('group'), layout: null,
   };
   rt.groups.set(group.id, group);
   save();
@@ -482,11 +437,6 @@ function updateGroup(id, patch) {
     const name = label(patch.name, '');
     if (!name) return { status: 400, body: { error: 'name required' } };
     group.name = name;
-  }
-  if (patch.dir !== undefined) {
-    const checked = checkDir(patch.dir);
-    if (checked.error) return { status: 400, body: { error: checked.error } };
-    group.dir = checked.dir;
   }
   save();
   return { status: 200, body: groupView(group) };
@@ -532,10 +482,8 @@ function createSession(groupId, name) {
   if (rt.sessions.size >= MAX_SESSIONS) return { status: 400, body: { error: 'too many terminals' } };
   if (!rt.groups.has(groupId)) return { status: 400, body: { error: 'unknown group' } };
   try {
-    const { session, notice } = spawnSession(groupId, label(name, '') || null);
-    const body = sessionView(session);
-    if (notice) body.notice = notice;
-    return { status: 201, body };
+    const session = spawnSession(groupId, label(name, '') || null);
+    return { status: 201, body: sessionView(session) };
   } catch (err) {
     return { status: 500, body: { error: err.message || 'tmux failed' } };
   }

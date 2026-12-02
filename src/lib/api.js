@@ -65,7 +65,7 @@ const routes = [
   ['PATCH', /^\/api\/settings$/, async (_p, req) => settings.updateSettings(await readBody(req))],
   ['POST', /^\/api\/groups$/, async (_p, req) => {
     const body = await readBody(req);
-    return termux.createGroup(body.name, { dir: body.dir, terminal: body.terminal });
+    return termux.createGroup(body.name, { terminal: body.terminal });
   }],
   ['PUT', /^\/api\/groups\/order$/, async (_p, req) => termux.setGroupOrder((await readBody(req)).ids)],
   ['PATCH', /^\/api\/groups\/([a-f0-9]{16})$/, async ([id], req) => termux.updateGroup(id, await readBody(req))],

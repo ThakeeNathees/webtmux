@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Folder, LayoutDashboard, MoreHorizontal, Pencil, Plus, Settings, SquareTerminal, Trash2 } from 'lucide-react';
+import { LayoutDashboard, MoreHorizontal, Pencil, Plus, Settings, SquareTerminal, Trash2 } from 'lucide-react';
 import {
   Sidebar,
   SidebarContent,
@@ -94,7 +94,7 @@ function stackTops(ids, heights) {
 }
 
 export default function AppSidebar({
-  groups, sessions, current, editing, onEdit, onSelect, onAdd, onRename, onSetDir, onRemove, onReorder,
+  groups, sessions, current, editing, onEdit, onSelect, onAdd, onRename, onRemove, onReorder,
   view, onOpenDashboard, onOpenSettings, usage, memoryThreshold,
 }) {
   const { state } = useSidebar();
@@ -257,7 +257,7 @@ export default function AppSidebar({
                     ) : (
                       <SidebarMenuButton
                         isActive={active && view === 'terminals'}
-                        tooltip={g.dir ? `${g.name} · ${g.dir}` : g.name}
+                        tooltip={g.name}
                         onClick={() => onSelect(g.id)}
                         className="relative h-auto min-h-8 py-1.5 group-has-data-[sidebar=menu-action]/menu-item:pr-16 data-[active=true]:before:absolute data-[active=true]:before:inset-y-1.5 data-[active=true]:before:left-0 data-[active=true]:before:w-0.5 data-[active=true]:before:rounded-full data-[active=true]:before:bg-primary"
                       >
@@ -302,10 +302,6 @@ export default function AppSidebar({
                           <DropdownMenuItem onSelect={() => { onSelect(g.id); onEdit(g.id); }}>
                             <Pencil />
                             Rename
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => onSetDir(g)}>
-                            <Folder />
-                            Start directory…
                           </DropdownMenuItem>
                           <DropdownMenuSeparator />
                           <DropdownMenuItem variant="destructive" onSelect={() => onRemove(g)}>

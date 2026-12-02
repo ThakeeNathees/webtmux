@@ -23,8 +23,6 @@ function newPlacement(prefs) {
 }
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -35,14 +33,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 
 async function api(path, opts, retry) {
   const res = await fetch(path, opts);
@@ -78,7 +68,6 @@ export default function TerminalApp() {
   const [editing, setEditing] = useState(null); // group id (sidebar) or `header:<id>` being renamed
   const [removing, setRemoving] = useState(null); // { group, sessions | null while checking }
   const [closing, setClosing] = useState(null); // { session, running }
-  const [dirFor, setDirFor] = useState(null); // { group, value, error }
   const [view, setView] = useState('terminals'); // 'terminals' | 'dashboard' | 'settings'
   const [defaults, setDefaults] = useState(null);
   const currentRef = useRef(null);
@@ -276,9 +265,9 @@ export default function TerminalApp() {
     if (created.error) setNote(created.error);
   });
 
-  // First-run screen: a named group, optionally with a start directory. Errors go back to the form.
-  const createFirstGroup = async (name, dir) => {
-    const created = await api('/api/groups', send('POST', { name, dir: dir || undefined }));
+  // First-run screen: a named group. Errors go back to the form.
+  const createFirstGroup = async (name) => {
+    const created = await api('/api/groups', send('POST', { name }));
     await load(created.id);
     if (created.error) setNote(created.error);
   };
@@ -314,9 +303,8 @@ export default function TerminalApp() {
     if (!placementRef.current) {
       placementRef.current = newPlacement(prefsRef.current);
     }
-    const made = await api('/api/sessions', send('POST', { groupId: currentRef.current }));
+    await api('/api/sessions', send('POST', { groupId: currentRef.current }));
     await load(currentRef.current);
-    if (made.notice) setNote(made.notice);
   });
 
   const renameGroup = run(async (g, name) => {
@@ -378,16 +366,6 @@ export default function TerminalApp() {
     await load(currentRef.current === g.id ? null : currentRef.current);
   });
 
-  const saveDir = async () => {
-    try {
-      await api(`/api/groups/${dirFor.group.id}`, send('PATCH', { dir: dirFor.value.trim() || null }));
-      setDirFor(null);
-      await load();
-    } catch (err) {
-      setDirFor((d) => ({ ...d, error: err.message }));
-    }
-  };
-
   // Phone actions give back what they made, so the phone can open it.
   const phoneAddGroup = async () => {
     setNote('');
@@ -403,7 +381,6 @@ export default function TerminalApp() {
     try {
       const made = await api('/api/sessions', send('POST', { groupId }));
       await load(groupId);
-      if (made.notice) setNote(made.notice);
       return made;
     } catch (err) { setNote(err.message); return null; }
   };
@@ -478,37 +455,6 @@ export default function TerminalApp() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      {/* Start directory for a group's new terminals. */}
-      <Dialog open={!!dirFor} onOpenChange={(open) => { if (!open) setDirFor(null); }}>
-        <DialogContent className="sm:max-w-md">
-          <form onSubmit={(e) => { e.preventDefault(); saveDir(); }} className="grid gap-4">
-            <DialogHeader>
-              <DialogTitle>Start directory</DialogTitle>
-              <DialogDescription>
-                New terminals in {dirFor?.group.name} start here. Leave empty to use your home directory.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="grid gap-2">
-              <Label htmlFor="group-dir">Directory</Label>
-              <Input
-                id="group-dir"
-                value={dirFor?.value ?? ''}
-                onChange={(e) => setDirFor((d) => ({ ...d, value: e.target.value, error: '' }))}
-                placeholder="~/projects/app"
-                className="font-mono text-xs"
-                autoComplete="off"
-                spellCheck={false}
-              />
-              {dirFor?.error && <p className="text-xs text-destructive">{dirFor.error}</p>}
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="ghost" onClick={() => setDirFor(null)}>Cancel</Button>
-              <Button type="submit">Save</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
     </>
   );
 
@@ -532,7 +478,6 @@ export default function TerminalApp() {
           onAddTerminal={phoneAddTerminal}
           onRenameGroup={renameGroup}
           onRenameSession={renameSession}
-          onSetDir={(g) => setDirFor({ group: g, value: g.dir || '', error: '' })}
           onRemoveGroup={requestRemove}
           onCloseSession={requestClose}
           onExit={onExit}
@@ -558,7 +503,6 @@ export default function TerminalApp() {
         onOpenSettings={openSettings}
         onAdd={addGroup}
         onRename={renameGroup}
-        onSetDir={(g) => setDirFor({ group: g, value: g.dir || '', error: '' })}
         onRemove={requestRemove}
         onReorder={reorderGroups}
       />
@@ -606,8 +550,7 @@ export default function TerminalApp() {
               {group ? group.name : 'No group'}
             </h1>
           )}
-          {group?.dir && <span className="truncate font-mono text-[11px] text-muted-foreground">{group.dir}</span>}
-          {note && <p className="truncate text-xs text-destructive" role="alert">{note}</p>}
+                    {note && <p className="truncate text-xs text-destructive" role="alert">{note}</p>}
           {group && (
             <Button type="button" size="sm" className="ml-auto h-7 gap-1 px-2.5 text-xs" onClick={addTerminal}>
               <Plus className="size-3.5" />

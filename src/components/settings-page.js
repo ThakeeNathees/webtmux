@@ -265,22 +265,6 @@ export default function SettingsPage({ settings, defaults, onChange, phone = fal
         </div>
 
         <Section title="Terminal" description="Font and cursor apply right away. The rest applies to new terminals.">
-          <Row
-            label="Start directory"
-            help="Where new terminals open when their group has no directory. Empty means your home directory."
-            error={errors.startDir}
-            onReset={reset('startDir')}
-          >
-            <DraftInput
-              error={errors.startDir}
-              value={settings.startDir}
-              placeholder="~"
-              aria-label="Start directory"
-              spellCheck={false}
-              onCommit={(v) => save('startDir', v.trim() || null)}
-              className="w-64 max-w-full font-mono"
-            />
-          </Row>
           <Row label="Shell" help="Empty means $SHELL." error={errors.shell} onReset={reset('shell')}>
             <DraftInput
               error={errors.shell}
