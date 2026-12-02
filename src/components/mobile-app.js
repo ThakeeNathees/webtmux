@@ -302,14 +302,14 @@ export default function MobileApp({
     screen = (
       <>
         <Header title="Dashboard" onBack={back} />
-        <DashboardPage phone tailscale={state.tailscale} remote={state.remote} onRemote={onRemote} awake={state.awake} onAwake={onAwake} />
+        <DashboardPage phone />
       </>
     );
   } else if (nav.screen === 'settings') {
     screen = (
       <>
         <Header title="Settings" onBack={back} />
-        <SettingsPage phone settings={state.settings} defaults={defaults} onChange={onChangeSettings} />
+        <SettingsPage phone settings={state.settings} defaults={defaults} onChange={onChangeSettings} tailscale={state.tailscale} remote={state.remote} onRemote={onRemote} awake={state.awake} onAwake={onAwake} />
       </>
     );
   } else {

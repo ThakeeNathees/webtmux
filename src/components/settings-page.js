@@ -7,6 +7,7 @@ import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import ShortcutEditor from './shortcut-editor';
 import HookCards from './hook-cards';
+import NetworkSettings from './network-settings';
 
 function Section({ id, title, description, children }) {
   return (
@@ -166,7 +167,7 @@ function ThemeCard({ name, label, icon, active, onClick }) {
   );
 }
 
-export default function SettingsPage({ settings, defaults, onChange, phone = false }) {
+export default function SettingsPage({ settings, defaults, onChange, phone = false, tailscale, remote, onRemote, awake, onAwake }) {
   const [errors, setErrors] = useState({});
   if (!settings) return null;
 
@@ -311,6 +312,8 @@ export default function SettingsPage({ settings, defaults, onChange, phone = fal
             />
           </Row>
         </Section>
+
+        <NetworkSettings tailscale={tailscale} remote={remote} onRemote={onRemote} awake={awake} onAwake={onAwake} />
 
         <Section
           title="Agent hooks"

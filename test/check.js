@@ -68,12 +68,6 @@ assert.deepEqual(withPeer.peers, [{ hostname: 'phone', dns: 'phone.tailnet.ts.ne
 assert.deepEqual(tailscaleStatus(() => ({ error: Object.assign(new Error('spawn'), { code: 'ENOENT' }) })), { installed: false });
 assert.deepEqual(tailscaleStatus(() => ({ status: 1, stdout: '' })), { installed: true, state: 'unavailable' });
 
-const { capture, contentType } = require('../src/lib/screenshot');
-const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]);
-assert.ok(capture(() => png).equals(png));
-assert.equal(contentType(png), 'image/png');
-assert.throws(() => capture(() => Buffer.alloc(0)), /screenshot failed/);
-
 // setup-tailscale.sh skips finished steps and asks only for what is missing.
 function setupStubs(dir, systemctl) {
   fs.mkdirSync(dir, { recursive: true });

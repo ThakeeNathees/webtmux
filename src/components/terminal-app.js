@@ -295,8 +295,8 @@ export default function TerminalApp() {
     { id: 'split-below', label: 'New terminal below', keywords: ['split', 'horizontal'], icon: <Rows2 />, shortcut: shortcut('splitBelow'), run: () => actionsRef.current.splitBelow(), hidden: !group },
     { id: 'close', label: 'Close window', keywords: ['kill', 'quit'], icon: <XIcon />, shortcut: shortcut('close'), run: () => actionsRef.current.close(), hidden: !group },
     { id: 'theme', label: prefs?.theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme', icon: <SunMoon />, run: () => changeSettings({ theme: prefs?.theme === 'light' ? 'dark' : 'light' }).catch((e) => setNote(e.message)) },
-    { id: 'dashboard', label: 'Dashboard', keywords: ['tailscale', 'network', 'vpn'], icon: <LayoutDashboard />, run: openDashboard },
-    { id: 'settings', label: 'Settings', keywords: ['preferences', 'options', 'shortcuts', 'keys'], icon: <SettingsIcon />, run: openSettings },
+    { id: 'dashboard', label: 'Dashboard', keywords: ['overview', 'status'], icon: <LayoutDashboard />, run: openDashboard },
+    { id: 'settings', label: 'Settings', keywords: ['preferences', 'options', 'shortcuts', 'keys', 'tailscale', 'network', 'vpn', 'awake', 'sleep'], icon: <SettingsIcon />, run: openSettings },
   ];
 
   const addTerminal = run(async () => {
@@ -513,7 +513,7 @@ export default function TerminalApp() {
                             <h1 className="text-sm font-semibold">Dashboard</h1>
               {note && <p className="truncate text-xs text-destructive" role="alert">{note}</p>}
             </header>
-            <DashboardPage tailscale={state.tailscale} remote={state.remote} onRemote={changeRemote} awake={state.awake} onAwake={changeAwake} />
+            <DashboardPage />
           </>
         )}
         {view === 'settings' && (
@@ -522,7 +522,7 @@ export default function TerminalApp() {
                             <h1 className="text-sm font-semibold">Settings</h1>
               {note && <p className="truncate text-xs text-destructive" role="alert">{note}</p>}
             </header>
-            <SettingsPage settings={prefs} defaults={defaults} onChange={changeSettings} />
+            <SettingsPage settings={prefs} defaults={defaults} onChange={changeSettings} tailscale={state.tailscale} remote={state.remote} onRemote={changeRemote} awake={state.awake} onAwake={changeAwake} />
           </>
         )}
         {/* Terminals stay mounted while Settings is open, so they don't reconnect. They keep their size (opacity, not display:none),
