@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { LayoutDashboard, MoreHorizontal, Pencil, Plus, Settings, SquareTerminal, Trash2 } from 'lucide-react';
+import { ChevronsUpDown, LayoutDashboard, PanelLeft, Plus, Settings, SquareTerminal, Trash2 } from 'lucide-react';
 import {
   Sidebar,
   SidebarContent,
@@ -18,13 +18,6 @@ import {
   SidebarRail,
   useSidebar,
 } from '@/components/ui/sidebar';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import InlineEdit from './inline-edit';
 import { GroupUsage, MemoryIndicator } from './usage-display';
 import StatusIndicator, { mostUrgent } from './status-indicator';
@@ -34,7 +27,7 @@ const DRAG_THRESHOLD = 5;
 
 function Initial({ name }) {
   return (
-    <span className="flex size-4 shrink-0 items-center justify-center rounded-[4px] bg-sidebar-border text-[10px] font-semibold uppercase leading-none text-sidebar-foreground">
+    <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-sidebar-border text-xs font-semibold uppercase leading-none text-sidebar-foreground">
       {name.trim().charAt(0) || '?'}
     </span>
   );
@@ -47,11 +40,7 @@ function DragGrip(props) {
       className="flex size-4 shrink-0 cursor-grab touch-none items-center justify-center text-muted-foreground active:cursor-grabbing"
       {...props}
     >
-      <svg width="8" height="14" viewBox="0 0 8 14" fill="currentColor" aria-hidden>
-        {Array.from({ length: 8 }, (_, i) => (
-          <circle key={i} cx={i % 2 ? 6.5 : 1.5} cy={1.5 + Math.floor(i / 2) * 4} r="1.5" />
-        ))}
-      </svg>
+      <ChevronsUpDown className="size-3.5" aria-hidden />
     </span>
   );
 }
@@ -97,7 +86,7 @@ export default function AppSidebar({
   groups, sessions, current, editing, onEdit, onSelect, onAdd, onRename, onRemove, onReorder,
   view, onOpenDashboard, onOpenSettings, usage, memoryThreshold,
 }) {
-  const { state } = useSidebar();
+  const { state, toggleSidebar } = useSidebar();
   const collapsed = state === 'collapsed';
   const [drag, setDrag] = useState(null);
   const [shifts, setShifts] = useState({});
@@ -199,12 +188,22 @@ export default function AppSidebar({
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton size="lg" className="pointer-events-none" tabIndex={-1}>
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/15 text-primary">
+            {/* The toggle keeps the same 8px inset and size open or collapsed, so it never moves under the mouse. */}
+            <div className="flex h-12 items-center gap-2">
+              <button
+                type="button"
+                title="Toggle sidebar"
+                onClick={toggleSidebar}
+                className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-hidden transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+              >
+                <PanelLeft className="size-4" />
+                <span className="sr-only">Toggle sidebar</span>
+              </button>
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/15 text-primary group-data-[collapsible=icon]:hidden">
                 <SquareTerminal className="size-4" />
               </span>
-              <span className="font-semibold tracking-tight">webtmux</span>
-            </SidebarMenuButton>
+              <span className="truncate font-semibold tracking-tight group-data-[collapsible=icon]:hidden">webtmux</span>
+            </div>
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
@@ -259,7 +258,7 @@ export default function AppSidebar({
                         isActive={active && view === 'terminals'}
                         tooltip={g.name}
                         onClick={() => onSelect(g.id)}
-                        className="relative h-auto min-h-8 py-1.5 group-has-data-[sidebar=menu-action]/menu-item:pr-16 data-[active=true]:before:absolute data-[active=true]:before:inset-y-1.5 data-[active=true]:before:left-0 data-[active=true]:before:w-0.5 data-[active=true]:before:rounded-full data-[active=true]:before:bg-primary"
+                        className="relative h-auto min-h-8 py-1.5 group-data-[collapsible=icon]:p-1! group-has-data-[sidebar=menu-action]/menu-item:pr-16 data-[active=true]:before:absolute data-[active=true]:before:inset-y-1.5 data-[active=true]:before:left-0 data-[active=true]:before:w-0.5 data-[active=true]:before:rounded-full data-[active=true]:before:bg-primary"
                       >
                         <span className="relative">
                           {collapsed ? <Initial name={g.name} /> : (
@@ -277,7 +276,7 @@ export default function AppSidebar({
                         <span className="flex min-w-0 flex-col">
                           <span className="truncate">{g.name}</span>
                           <GroupUsage
-                            usage={usage?.groups?.[g.id]}
+                            usage={usage?.machine ? (usage.groups?.[g.id] || { mem: 0, memPercent: 0, cpu: 0 }) : undefined}
                             sessions={sessions.filter((s) => s.groupId === g.id)}
                             usageBySession={usage?.sessions || {}}
                           />
@@ -291,25 +290,10 @@ export default function AppSidebar({
                       </span>
                     )}
                     {!isEditing && (
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <SidebarMenuAction showOnHover className="cursor-pointer">
-                            <MoreHorizontal />
-                            <span className="sr-only">Group menu for {g.name}</span>
-                          </SidebarMenuAction>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent side="right" align="start" className="w-48">
-                          <DropdownMenuItem onSelect={() => { onSelect(g.id); onEdit(g.id); }}>
-                            <Pencil />
-                            Rename
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem variant="destructive" onSelect={() => onRemove(g)}>
-                            <Trash2 />
-                            Delete group
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                      <SidebarMenuAction className="cursor-pointer text-muted-foreground/50 hover:text-destructive" onClick={() => onRemove(g)}>
+                        <Trash2 />
+                        <span className="sr-only">Delete group {g.name}</span>
+                      </SidebarMenuAction>
                     )}
                   </SidebarMenuItem>
                 );

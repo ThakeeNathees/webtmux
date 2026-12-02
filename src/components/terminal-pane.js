@@ -110,6 +110,8 @@ export default function TerminalPane({
           addon.onContextLoss(() => { if (webgl === addon) glOff(); });
           term.loadAddon(addon);
           webgl = addon;
+          // A fresh WebGL canvas starts blank. Repaint every row now so the first frame after a switch is complete.
+          term.refresh(0, term.rows - 1);
         } catch (_) {
           webgl = null;
         }

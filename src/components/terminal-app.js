@@ -21,7 +21,7 @@ function newPlacement(prefs) {
   if (prefs?.newTerminalPlacement === 'tab') return 'within';
   return 'right';
 }
-import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
+import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import {
   AlertDialog,
@@ -506,13 +506,11 @@ export default function TerminalApp() {
         onRemove={requestRemove}
         onReorder={reorderGroups}
       />
-      <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
+      <SidebarInset className="relative min-h-0 min-w-0 overflow-hidden">
         {view === 'dashboard' && (
           <>
             <header className="flex h-11 shrink-0 items-center gap-2 border-b px-2">
-              <SidebarTrigger className="text-muted-foreground" />
-              <div className="mx-1 h-4 w-px bg-border" />
-              <h1 className="text-sm font-semibold">Dashboard</h1>
+                            <h1 className="text-sm font-semibold">Dashboard</h1>
               {note && <p className="truncate text-xs text-destructive" role="alert">{note}</p>}
             </header>
             <DashboardPage tailscale={state.tailscale} remote={state.remote} onRemote={changeRemote} awake={state.awake} onAwake={changeAwake} />
@@ -521,20 +519,20 @@ export default function TerminalApp() {
         {view === 'settings' && (
           <>
             <header className="flex h-11 shrink-0 items-center gap-2 border-b px-2">
-              <SidebarTrigger className="text-muted-foreground" />
-              <div className="mx-1 h-4 w-px bg-border" />
-              <h1 className="text-sm font-semibold">Settings</h1>
+                            <h1 className="text-sm font-semibold">Settings</h1>
               {note && <p className="truncate text-xs text-destructive" role="alert">{note}</p>}
             </header>
             <SettingsPage settings={prefs} defaults={defaults} onChange={changeSettings} />
           </>
         )}
-        {/* Terminals stay mounted (hidden) while Settings is open, so they don't reconnect. */}
-        <div className={view !== 'terminals' ? 'hidden' : 'contents'}>
+        {/* Terminals stay mounted while Settings is open, so they don't reconnect. They keep their size (opacity, not display:none),
+            otherwise they measure 0x0, reflow, and flicker when you come back. */}
+        <div
+          className={view !== 'terminals' ? 'pointer-events-none absolute inset-0 flex flex-col opacity-0' : 'contents'}
+          inert={view !== 'terminals' ? true : undefined}
+        >
         <header className="flex h-11 shrink-0 items-center gap-2 border-b px-2">
-          <SidebarTrigger className="text-muted-foreground" />
-          <div className="mx-1 h-4 w-px bg-border" />
-          {group && editing === `header:${group.id}` ? (
+                    {group && editing === `header:${group.id}` ? (
             <InlineEdit
               value={group.name}
               className="h-7 w-56 text-sm font-semibold"
